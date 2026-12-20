@@ -62,6 +62,12 @@ provenance remains valid; their hashes are recorded unchanged.
 7. If repository visibility changes, keep historical private evidence and
    qualification receipts out of the public tree and record the publication
    decision.
+8. After the draft release is published, confirm that the README download and
+   checksum links resolve, then revise the pre-release notices that no longer
+   apply: the README sentence stating that TST Swap Miner has had no public
+   release (when the miner publishes), and the Early Access notice only if the
+   release status changes. Record each revision in the release notes. Re-run
+   `docs/showcase-001/check_showcase.py` in the same commit.
 
 ## Remaining qualification boundary
 

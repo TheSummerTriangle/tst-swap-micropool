@@ -189,6 +189,16 @@ Questions and bug reports: [open an issue](https://github.com/TheSummerTriangle/
 with your version, operating system, the command you ran and sanitized logs. Never share private keys,
 seed words or wallet secrets. To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
+## Support development
+
+TST Swap MicroPool is free, open-source and permanently zero developer fee. Voluntary donations help support continued development and hardware testing.
+
+Swap (XWP) donation address:
+
+```text
+fh2xTahFo6LTcHrFd6sDUaXiXn4u8TLQbQKRAXM3TouvZDhsaX3UMgFce2nFuKwmQAGpB8p3hU7c6A63dh3hLNsb1pMCXCwhH
+```
+
 ## License
 
 TST Swap MicroPool is licensed under **GPL-3.0-or-later**; see [LICENSE](LICENSE).

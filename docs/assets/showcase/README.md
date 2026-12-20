@@ -11,6 +11,7 @@ code by [`make_assets.py`](../../showcase-001/make_assets.py),
 | `banner.svg` | README banner: TST mark and product name. Text converted to outlines, so it needs no fonts. |
 | `mark.svg` | Square mark: the TST lettering on a Blue tile. Reads at 16 px. |
 | `wordmark-micropool.svg` | TST Swap MicroPool lockup. |
+| `wordmark-miner.svg` | TST Swap Miner lockup, same grid and proportions. A copy of the file in the miner repository, used for the companion link in the README. |
 | `social-preview.png` | 1280 × 640 repository social preview, for upload under Settings → General. |
 | `console.png` | Illustrative MOCK console: status panel and block lifecycle from the retained preview output. Not a measurement. |
 | `console-panels.png` | Illustrative MOCK shares and network panels from the same preview output. Not a measurement. Not used in the README. |

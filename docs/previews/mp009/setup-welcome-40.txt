@@ -1,0 +1,19 @@
+-- TST Swap MicroPool - setup wizard ---
+  Scope           Mocha console
+                  configuration wizard
+  This wizard only validates and
+  writes a local JSON configuration.
+  It never starts a server, opens a
+  listener or contacts a daemon, and
+  it never stores private keys or
+  seed words.
+
+  Mode            1) mock/test   2)
+                  live-isolated
+                  (testnet/fakechain)
+  Safety          Loopback only;
+                  production ports and
+                  mainnet are refused
+  Target          tests/fixtures/mp009-w
+                  izard-config.json
+----------------------------------------

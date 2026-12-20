@@ -1,0 +1,42 @@
+HTTP/1.1 200 Ok
+Server: Epee-based
+Content-Length: 975
+Content-Type: application/json
+Last-Modified: Sat, 19 Dec 2026 06:31:24 GMT
+Accept-Ranges: bytes
+Connection: close
+
+{
+  "id": "0",
+  "jsonrpc": "2.0",
+  "result": {
+    "block_header": {
+      "block_size": 81,
+      "block_weight": 81,
+      "cumulative_difficulty": 1,
+      "cumulative_difficulty_top64": 0,
+      "depth": 0,
+      "difficulty": 1,
+      "difficulty_top64": 0,
+      "hash": "4b49042122496cc7e94d392b29bd12ebbc92bcec98990470a30c1eb323b41ebb",
+      "height": 0,
+      "long_term_weight": 81,
+      "major_version": 1,
+      "miner_tx_hash": "5a18d9489bcd353aeaf4a19323d04e90353f98f0d7cc2a030cfd76e19495547d",
+      "minor_version": 1,
+      "nonce": 10000,
+      "num_txes": 0,
+      "orphan_status": false,
+      "pow_hash": "",
+      "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "reward": 35184372088831,
+      "timestamp": 0,
+      "wide_cumulative_difficulty": "0x1",
+      "wide_difficulty": "0x1"
+    },
+    "credits": 0,
+    "status": "OK",
+    "top_hash": "",
+    "untrusted": false
+  }
+}

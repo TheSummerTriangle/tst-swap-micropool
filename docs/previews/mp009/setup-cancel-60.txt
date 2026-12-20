@@ -1,0 +1,4 @@
+-- TST Swap MicroPool - setup cancelled --------------------
+  Cancelled       No file was written; existing
+                  configuration untouched
+------------------------------------------------------------

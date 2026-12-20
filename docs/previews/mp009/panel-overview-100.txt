@@ -1,0 +1,19 @@
+-- Pool - overview ------------------------------  -- Graph rate - pool estimate -------------------
+  Status         Running                             Average          1.284 g/s
+  Mode           MOCK - mock/test server             Rolling          N/A (single sample)
+  Endpoint       127.0.0.1:41235                     Source           pool-verified share estimate
+  Template       mock_rpc_bridge                     Basis            accepted share difficulties /
+  Uptime         00:02:32                                             process uptime
+  Telemetry      single snapshot (interval 1000      Miner-reported   N/A (miner telemetry not
+                 ms)                                                  consumed)
+  CPU (server)   2.4% (100% = 1 core)
+  Memory (server)  23.0 MiB                        -- State ----------------------------------------
+  Worker capacity  2 / 32 sessions, 2 / 64           Persistence      healthy
+                   connections                       Daemon           ready
+                                                     Network          diff 1000000000
+-- Activity -------------------------------------    Notice           MOCK / test state
+  Workers        2 connected                       -------------------------------------------------
+  Shares         196 / 2 / 4
+  Jobs           96 issued / 12 broadcasts
+  Blocks         1 confirmed / 0 matured
+-------------------------------------------------

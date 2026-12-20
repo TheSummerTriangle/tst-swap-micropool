@@ -1,0 +1,9 @@
+-- TST Swap MicroPool - setup complete ---------------------
+  Saved           tests/fixtures/mp009-wizard-config.json
+  Next            mp-micropool-server --config
+                  tests/fixtures/mp009-wizard-config.json
+  Monitor         mp-micropool-console --snapshot
+                  micropool-telemetry.json
+  Notice          Configuration only; starting the server
+                  remains an explicit operator action
+------------------------------------------------------------

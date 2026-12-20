@@ -1,0 +1,13 @@
+[38;2;69;71;90m──[0m[38;2;69;71;90m [0m[38;2;203;166;247mTST Swap MicroPool · setup wizard[0m[38;2;69;71;90m [0m[38;2;69;71;90m───────────────────────[0m
+[38;2;205;214;244m  [0m[38;2;147;153;178mScope         [0m[38;2;205;214;244m  [0m[38;2;205;214;244mMocha console configuration wizard[0m
+[38;2;205;214;244m  [0m[38;2;205;214;244mThis wizard only validates and writes a local JSON[0m
+[38;2;205;214;244m  [0m[38;2;205;214;244mconfiguration. It never starts a server, opens a[0m
+[38;2;205;214;244m  [0m[38;2;205;214;244mlistener or contacts a daemon, and it never stores[0m
+[38;2;205;214;244m  [0m[38;2;205;214;244mprivate keys or seed words.[0m
+
+[38;2;205;214;244m  [0m[38;2;147;153;178mMode          [0m[38;2;205;214;244m  [0m[38;2;147;153;178m1) mock/test   2) live-isolated[0m
+[38;2;205;214;244m  [0m[38;2;205;214;244m              [0m[38;2;205;214;244m  [0m[38;2;147;153;178m(testnet/fakechain)[0m
+[38;2;205;214;244m  [0m[38;2;147;153;178mSafety        [0m[38;2;205;214;244m  [0m[38;2;249;226;175mLoopback only; production ports and[0m
+[38;2;205;214;244m  [0m[38;2;205;214;244m              [0m[38;2;205;214;244m  [0m[38;2;249;226;175mmainnet are refused[0m
+[38;2;205;214;244m  [0m[38;2;147;153;178mTarget        [0m[38;2;205;214;244m  [0m[38;2;147;153;178mtests/fixtures/mp009-wizard-config.json[0m
+[38;2;69;71;90m────────────────────────────────────────────────────────────[0m

@@ -1,0 +1,11 @@
+HTTP/1.1 401 Unauthorized
+Server: Epee-based
+Content-Length: 98
+Content-Type: text/html
+Last-Modified: Sat, 19 Dec 2026 06:34:42 GMT
+Accept-Ranges: bytes
+Connection: close
+WWW-authenticate: Digest qop="auth",algorithm=MD5,realm="swap-rpc",nonce="3F4ENdGwQc4G4U718la8+w==",stale=false
+WWW-authenticate: Digest qop="auth",algorithm=MD5-sess,realm="swap-rpc",nonce="3F4ENdGwQc4G4U718la8+w==",stale=false
+
+<html><head><title>Unauthorized Access</title></head><body><h1>401 Unauthorized</h1></body></html>

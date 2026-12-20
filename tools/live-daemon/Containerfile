@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# MP-008B: reproducible build + isolated runtime for the official Swap v3.4.1 daemon.
+FROM docker.io/library/ubuntu:22.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential cmake pkg-config git ca-certificates python3 python3-requests curl \
+    libboost-all-dev libssl-dev libzmq3-dev libunbound-dev libsodium-dev libunwind-dev \
+    liblzma-dev libreadline-dev libldns-dev libexpat1-dev libpgm-dev libhidapi-dev \
+    libusb-1.0-0-dev libprotobuf-dev protobuf-compiler libudev-dev libgtest-dev \
+    && rm -rf /var/lib/apt/lists/*

@@ -1,0 +1,19 @@
+-- TST Swap MicroPool - setup review ---
+  Mode            LIVE-ISOLATED
+                  (testnet/fakechain
+                  only)
+  Daemon          127.0.0.1:38651
+  Nettype         fakechain
+  Wallet          <redacted>
+  Single node     yes
+  Submit blocks   disabled (read-only)
+  Persistence     enabled (micropool.db)
+  Log level       info
+  Snapshot        micropool-telemetry.js
+                  on every 1000 ms
+  Target          tests/fixtures/mp009-w
+                  izard-config.json
+  Notice          No server, miner,
+                  lease or daemon
+                  connection is started
+----------------------------------------

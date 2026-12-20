@@ -1,0 +1,19 @@
+-- Help - TST Swap MicroPool monitor ---
+  H    Pool overview and graph rate
+  S    Shares and connected miners
+  B    Blocks and confirmation status
+  N    Daemon synchronization and
+       network
+  P    Persistence and storage health
+  A    Accepted-share notifications
+       (Off)
+  J    New-job notifications (Off)
+  V    Cycle verbosity
+       (quiet/normal/verbose)
+  C    Compact/detailed display
+       (detailed)
+  Q    Quit monitor (pool keeps running)
+  ?    This help
+  Note  Monitor is read-only. Quitting
+        it never stops the pool.
+----------------------------------------

@@ -1,0 +1,26 @@
+-- Shares - pool-verified ------------------------------------------------------
+  Accepted         196
+  Rejected         2
+  Stale            4
+  Duplicate        1
+  Mismatched       0
+  Acceptance       97.0%
+  Predecessor      3 credited (timestamp refresh)
+  Limited/deferred  0 / 0
+  Server p95       980.0 us (196 samples)
+  Server last      310.0 us
+  Latency scope    server verify+settle+queue only
+  Network RTT      N/A (pool does not measure round-trip)
+
+-- Connected miners ------------------------------------------------------------
+  Session 11       cpu-ref-a.1 - diff 1
+    Connected      00:02:32 - last activity 1.2 s ago
+    Rate           0.734 g/s est (pool-verified)
+    Shares         112 / 1 / 2 (acc/rej/stale)
+    Jobs           48 issued
+  Session 12       cpu-ref-b.1 - diff 1
+    Connected      00:01:58 - last activity 4.8 s ago
+    Rate           0.711 g/s est (pool-verified)
+    Shares         84 / 1 / 2 (acc/rej/stale)
+    Jobs           48 issued
+--------------------------------------------------------------------------------

@@ -1,0 +1,63 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 TST Swap MicroPool contributors
+set -eu
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+
+help() {
+    cat <<'HELP'
+TST Swap MicroPool - self-hosted solo mining for Swap (XWP)
+
+Usage:
+  ./tst-swap-micropool setup [--config PATH]
+      First-run configuration wizard; writes JSON only and starts nothing.
+  ./tst-swap-micropool monitor [console options]
+      Read-only Mocha console against a local telemetry snapshot.
+  ./tst-swap-micropool server [server options]
+      Headless MicroPool server (also the default for server flags).
+  ./tst-swap-micropool --config PATH [overrides]
+      Start the headless server from a saved schema-v1 configuration.
+  ./tst-swap-micropool --help
+  ./tst-swap-micropool --version
+
+Direct wrappers are also included:
+  ./tst-swap-micropool-server   ./tst-swap-micropool-console
+  ./tst-swap-micropool-setup    ./mp-micropool-server
+  ./mp-micropool-console
+
+Examples:
+  ./tst-swap-micropool setup --config micropool-config.json
+  ./tst-swap-micropool server --config micropool-config.json
+  ./tst-swap-micropool monitor --snapshot micropool-telemetry.json
+
+No account, cloud service, developer fee or private-key custody. The pool
+never starts a listener from the wizard or monitor, and quitting the monitor
+never stops the pool. Mainnet mode is explicit opt-in; see docs/.
+HELP
+}
+
+case "${1:-}" in
+    ""|--help|-h)
+        help
+        exit 0
+        ;;
+    --version|-V)
+        printf 'tst-swap-micropool 0.1.0 (Early Access)\n'
+        exit 0
+        ;;
+    setup|--setup)
+        shift
+        exec "$DIR/tst-swap-micropool-setup" "$@"
+        ;;
+    monitor|console)
+        shift
+        exec "$DIR/tst-swap-micropool-console" "$@"
+        ;;
+    server)
+        shift
+        exec "$DIR/tst-swap-micropool-server" "$@"
+        ;;
+    *)
+        exec "$DIR/tst-swap-micropool-server" "$@"
+        ;;
+esac

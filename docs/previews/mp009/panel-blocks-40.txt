@@ -1,0 +1,36 @@
+-- Blocks - MOCK lifecycle -------------
+  Candidates       2 discovered / 2
+                   admitted
+  Accepted         1 daemon-accepted
+                   (pre-confirmation)
+  Attempts         2 submitted (1
+                   accepted / 0
+                   rejected)
+  Confirmed        1 / current 1
+  Matured          0 / current 0
+  Orphaned         0 / current 0
+  Unknown          0
+  Rejected         0 daemon / 0
+                   eligibility
+  Duplicates       0 / 1 alternative
+                   proofs
+  Reconcile err    0
+
+-- Candidate ledger --------------------
+  Block            Height 73 - confirmed
+    Hash           fc5cc39955a0... -
+                   canonical
+    Discovered     2026-09-21 14:10:20
+                   UTC
+    Confirmations  1 (chain 74)
+  Block            Height 72 - orphaned
+                   (archived)
+    Hash           0e1d2c3b4a59... -
+                   not canonical
+    Discovered     2026-09-21 14:09:20
+                   UTC
+    Confirmations  0 (chain 73)
+  Label            MOCK fixture/test
+                   submission only; not
+                   production blocks
+----------------------------------------

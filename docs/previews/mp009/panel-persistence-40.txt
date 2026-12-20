@@ -1,0 +1,20 @@
+-- Storage - persistence health --------
+  Enabled          yes
+  Health           healthy
+  Schema           v5
+  Recovery status  0
+  Integrity        ok
+  Candidates       2 persisted / 1
+                   archived
+  Templates        5
+  Intentions       2
+  Attempts/evidence  2 / 10
+  Database size    96.0 KiB
+  WAL size         4.0 KiB
+  Commit p99       1.2 ms
+  Commit errors    0
+  Nonce epoch      1 / high-water 98
+  Queues           0 cmd / 0 completion
+  Saturation       no
+  Mining pause     no
+----------------------------------------

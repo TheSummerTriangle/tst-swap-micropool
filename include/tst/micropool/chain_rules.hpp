@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 TST Swap MicroPool contributors
+#pragma once
+
+#include <cstdint>
+
+namespace tst::micropool {
+
+// Official Swap v3.4.1 consensus constants (0e0cad7ed34420fb7132f1f100d0d42ddd6f1b6e):
+//   src/cryptonote_config.h: CRYPTONOTE_MINED_MONEY_UNLOCK_WINDOW = 60,
+//   CRYPTONOTE_MAX_BLOCK_NUMBER = 500000000, DIFFICULTY_TARGET = 15,
+//   CRYPTONOTE_LOCKED_TX_ALLOWED_DELTA_BLOCKS = 1;
+//   src/cryptonote_core/cryptonote_tx_utils.cpp: coinbase unlock_time =
+//   height + CRYPTONOTE_MINED_MONEY_UNLOCK_WINDOW;
+//   src/cryptonote_core/blockchain.cpp: is_tx_spendtime_unlocked accepts
+//   height-based unlock_time when blockchain height (top+1) >= unlock_time,
+//   or time-based unlock_time when current_time + allowed delta >= unlock_time.
+// The maturity rule is derived from the coinbase transaction's unlock_time,
+// not from a hardcoded confirmation count.
+inline constexpr std::uint64_t swap_coinbase_unlock_window = 60;
+inline constexpr std::uint64_t swap_max_block_number = 500000000;
+inline constexpr std::uint64_t swap_difficulty_target_seconds = 15;
+inline constexpr std::uint64_t swap_locked_tx_allowed_delta_blocks = 1;
+inline constexpr std::uint64_t swap_locked_tx_allowed_delta_seconds =
+    swap_difficulty_target_seconds * swap_locked_tx_allowed_delta_blocks;
+
+inline constexpr bool swap_coinbase_unlock_time_consensus_valid(
+    std::uint64_t block_height, std::uint64_t unlock_time) noexcept {
+    return block_height + swap_coinbase_unlock_window == unlock_time;
+}
+
+inline constexpr bool swap_tx_spendtime_unlocked(
+    std::uint64_t unlock_time, std::uint64_t chain_height,
+    std::uint64_t chain_time_seconds) noexcept {
+    if (unlock_time < swap_max_block_number)
+        return chain_height >= unlock_time;
+    return chain_time_seconds + swap_locked_tx_allowed_delta_seconds >= unlock_time;
+}
+
+} // namespace tst::micropool

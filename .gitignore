@@ -1,0 +1,19 @@
+# Build and sanitizer directories
+build*/
+out/
+/dist/
+.cache/
+compile_commands.json
+
+# Local editor / OS files
+*~
+.DS_Store
+
+# Python caches
+__pycache__/
+*.pyc
+
+# MP-006-R4 isolated qualification directories
+.r4-build/
+.r4-evidence/
+.r4-tmp/

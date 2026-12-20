@@ -1,0 +1,7 @@
+POST /json_rpc HTTP/1.1
+Host: 127.0.0.1
+Content-Type: application/json
+Content-Length: 199
+Connection: close
+
+{"jsonrpc":"2.0","id":"0","method":"getblocktemplate","params":{"wallet_address":"fh31ZjkJHfFRNCkSj9yzAngawmAcyk6yXRuseNsPfMD1SUTWhpWCzsaY11PQGjtapY62tFvo7KeH5VxEZF1DhLb51Dwa3q97u","reserve_size":8}}

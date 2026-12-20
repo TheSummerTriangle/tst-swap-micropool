@@ -1,0 +1,31 @@
+-- Daemon - ready ----------------------
+  Source           mock_rpc_bridge
+  State            ready
+  Connected        yes
+  Synchronized     yes
+  Template         fresh
+  Tip authority    authorized
+  Height           74 observed / 74
+                   target
+  Nettype          mock
+  Reconnects/timeouts  0 / 0
+  RPC latency      4.2 ms
+  Reorgs/tip changes  0 / 0
+
+-- Network -----------------------------
+  Est. net rate    66.7 M g/s
+                   (estimated)
+  Time to block    24.7 years
+                   (pool-verified rate)
+  Rate basis       difficulty / 15 s
+                   protocol target
+  Difficulty       1000000000
+  Height           16276122
+  Nettype          mock
+  Top block        fc5cc39955a0...
+  Template         mock-template-1627612
+                   2
+  Reorgs (templates)  0
+  Template adm/rej  5 / 0
+  Tip changes      0
+----------------------------------------

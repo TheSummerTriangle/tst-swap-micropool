@@ -1,0 +1,25 @@
+ TST Swap MicroPool - Mocha console - MOCK
+
+  State         Running
+  Mode          MOCK - mock/test server
+  Endpoint      127.0.0.1:41235
+  Template      mock_rpc_bridge
+  Persistence   healthy
+  Notice        MOCK / test state - local read-only monitor
+----------------------------------------------------------------------------------------------------
+-- TST Swap MicroPool - MOCK -----------------------------------------------------------------------
+  Status           Running
+  Mode             MOCK - mock/test server
+  Endpoint         127.0.0.1:41235
+  Uptime           00:02:32
+  Graph rate       1.284 g/s estimated
+  Rate source      pool-verified share estimate
+  Workers          2 connected
+  Miners           cpu-ref-a.1, cpu-ref-b.1
+  Shares           196 accepted / 2 rejected / 4 stale
+  Blocks           1 confirmed / 0 matured / 0 orphaned / 0 unknown
+  Daemon           ready - synchronized
+  Persistence      healthy
+  Network          height 16276122 - difficulty 1000000000
+  Notice           MOCK / test state - not production mining
+----------------------------------------------------------------------------------------------------

@@ -1,0 +1,103 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Minimal Linux CI: Release build + the complete ctest suite.
+# No external dependencies are fetched: yyjson, BLAKE2 and SQLite are vendored
+# under third_party/ and the tests use only the Python standard library.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      # actions/checkout v4.2.2, pinned by commit.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Toolchain versions
+        run: |
+          cmake --version | head -1
+          c++ --version | head -1
+          python3 --version
+
+      - name: Configure (Release)
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --parallel 4
+
+      # Security note (reviewed in MP-008A-R1). One audit test,
+      # aud_reboot_evidence_order, simulates a reboot with
+      # `unshare --user --map-root-user --time`. Ubuntu 24.04 hosted runners
+      # block that through kernel.apparmor_restrict_unprivileged_userns=1, and
+      # the test is neither skipped nor weakened. To keep the exposure minimal
+      # the restriction is lifted ONLY for this step (configure and build,
+      # which execute PR-supplied CMake, run with it intact) and the original
+      # value is restored on exit, success or failure. The job holds only a
+      # read-only contents token, no secrets, on an ephemeral single-job VM.
+      - name: Test (complete suite)
+        run: |
+          key=kernel.apparmor_restrict_unprivileged_userns
+          previous="$(sysctl -n "$key")"
+          restore() { sudo sysctl -w "$key=$previous"; }
+          trap restore EXIT
+          sudo sysctl -w "$key=0"
+          ctest --test-dir build --output-on-failure --timeout 300 --parallel 2
+
+  windows-release:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      # actions/checkout v4.2.2, pinned by commit.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Toolchain versions
+        shell: pwsh
+        run: |
+          cmake --version | Select-Object -First 1
+          python --version
+          zstd --version
+          git --version
+          cmake --help | Select-String -Pattern '^\*? *Visual Studio'
+
+      - name: Configure (Release, MSVC x64)
+        shell: pwsh
+        run: cmake -S . -B build -A x64 -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build (Release)
+        shell: pwsh
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Essential Windows regression checks
+        shell: pwsh
+        run: |
+          ctest --test-dir build -C Release --output-on-failure --timeout 300 --parallel 1 -R '^(mp-framing|mp-integer|mp-protocol|mp-jobs|mp-persistence|mp-block-lifecycle|mp-block-submission|mp-foundation-pipeline|mp-consensus|mp-block-template|mp-verification|mp-console|mp-daemon-rpc|mp-server-core|mp-server-wire|mp-server-transport|mp-server-limits|mp-server-retained-sink|mp-server-owner-wake|mp-mp006-r3-partial-write|mp-exclusive-lock|mp-windows-console-cli|mp-windows-packaging-cli)$'
+
+      - name: Build and verify Windows release-candidate package
+        shell: pwsh
+        run: |
+          $commit = (git rev-parse HEAD).Trim()
+          python tools/package_release.py --skip-linux --windows-binaries-dir build/Release --out dist-windows --commit $commit
+          python tools/verify_release.py --dist dist-windows --platform windows --smoke --expect-commit $commit --json windows-verification.json
+
+      # actions/upload-artifact v4.6.2, pinned by commit.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: tst-swap-micropool-win64-rc
+          path: |
+            dist-windows/
+            windows-verification.json
+          if-no-files-found: error

@@ -89,7 +89,8 @@ configuration file and starts nothing.
 Choose **Mock** in setup to look around with packaged fixtures, with no node or miner needed.
 **Mainnet** (option `3`) is a deliberate opt-in: it needs your synchronized node, durable storage
 and a fixed listen port, so read [Mainnet deployment](docs/MAINNET-DEPLOYMENT.md) first.
-Then, in TST Swap Miner's setup, enter the pool's host and port and your public address.
+Then, in TST Swap Miner's setup, enter the pool's host and port and a worker name as the login.
+The pool pays to the address in its own configuration.
 More: [installation](docs/INSTALLATION.md), [quick start guide](docs/QUICK-START.md),
 [building from source](docs/DISTRIBUTION.md).
 
@@ -152,8 +153,8 @@ single-host development results are in [performance](docs/PERFORMANCE.md) and th
 [TST Swap Miner](https://github.com/TheSummerTriangle/tst-swap-miner) is the GPU miner this pool was
 built for: open-source Swap mining for NVIDIA GPUs, zero developer fee, and the same Mocha console.
 Together they make a complete self-hosted stack, from GPU to node, with no one else involved.
-In the miner's setup, enter your pool's host and port and your public address. Both speak the
-same pool protocol; the miner's [MicroPool guide](https://github.com/TheSummerTriangle/tst-swap-miner/blob/main/docs/MICROPOOL.md)
+In the miner's setup, enter your pool's host and port and a worker name as the login; the pool
+pays to the address it was configured with. Both speak the same pool protocol; the miner's [MicroPool guide](https://github.com/TheSummerTriangle/tst-swap-miner/blob/main/docs/MICROPOOL.md)
 covers its side of the connection.
 
 ## Documentation

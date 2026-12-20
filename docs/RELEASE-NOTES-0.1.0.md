@@ -50,17 +50,18 @@ same Windows RTX 3080 12 GB miner, GPU, driver and loopback mainnet daemon
 | Metric | Original MicroPool | TST Swap MicroPool | Note |
 |---|---:|---:|---|
 | Miner share RTT mean (p95 / max) | 13.397 ms (21 / 29 ms) | 0.441 ms (1.0 / 1.0 ms) | ~30x lower mean |
-| Pool resident memory mean (max) | 153,525 kB (~156.1 MiB) | 8,554 kB (~8.5 MiB) | ~17.9x lower mean |
-| Pool CPU mean (% one core) | 6.296% | 16.745% | +2.66x mean; exact verification/bridge work |
+| Pool resident memory mean (max) | 153,523 kB (159,852 kB) | 8,554 kB (8,712 kB) | ~17.9x lower mean |
+| Pool CPU mean (% of one logical core) | 6.296% | 16.745% | +2.66x mean; exact verification/bridge work |
 | Shares accepted in window | 128 / 128 | 136 / 136 | 0 rejected/stale/lost in both |
-| Miner rolling graphrate mean | 13.745 g/s | 13.671 g/s | -0.54%, within rolling variation |
+| Miner rolling graph rate mean | 13.745 g/s | 13.671 g/s | -0.54%, within rolling variation |
 | Blocks | 17 `BLOCK FOUND` log lines | 13 new confirmed, 0 rejected/unknown/orphaned | probabilistic discovery |
 | Pool errors | 0 error log lines | 0 warnings/errors | healthy throughput window |
 
-This is a single five-minute observation, **not a benchmark campaign, endurance
-run or production qualification**. Block discovery is probabilistic; the new
-pool used more CPU and substantially less resident memory in this window.
-Source: `docs/receipts/mp-010b/comparison.md`.
+`g/s` is completed Cuckaroo29s graphs per second. This is a single five-minute
+observation, **not a benchmark campaign, endurance run or production
+qualification**. Block discovery is probabilistic; the new pool used more CPU
+and substantially less resident memory in this window. Source: retained MP-010B
+comparison; summarized in [PERFORMANCE.md](PERFORMANCE.md).
 
 ## Platform support and remaining limitations
 

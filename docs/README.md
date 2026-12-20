@@ -68,9 +68,10 @@ operators, contributors and anyone checking the evidence. Back to the
 | [Provenance](PROVENANCE.md) | Imported inventory, hashes and bootstrap archive notes |
 | [Upstream](UPSTREAM.md) | Audited Swap and TST revisions and protocol observations |
 | [License audit](LICENSE-AUDIT.md) | Per-file licensing findings and admission decisions |
-| [Receipts directory](receipts/) | Qualification receipts for each milestone and revision |
-| [Historical manifest notes](receipts/HISTORICAL-MANIFEST-NOTES.md) | Why two retained historical manifests name older file hashes |
 | [Preview directory](previews/mp009/) | Raw ANSI and ASCII console preview files |
+
+Qualification receipts are retained in the private development repository; the
+public guides summarize their results.
 
 ## Contributor working notes
 

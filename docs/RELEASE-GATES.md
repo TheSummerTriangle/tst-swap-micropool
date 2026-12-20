@@ -726,8 +726,9 @@ rejected/stale/lost, 13 new confirmed blocks (15 total at window end; 16 by
 console capture) with zero rejected/unknown/orphaned/reconciliation errors,
 and healthy durability. Miner share RTT improved from 13.397 ms mean to
 0.441 ms; pool RSS fell from ~156 MiB max to ~8.5 MiB max while pool CPU rose
-from 6.3% to 16.7% of one core. Evidence and sanitized live Mocha console are
-in [receipts/mp-010b/README.md](receipts/mp-010b/README.md).
+from 6.3% to 16.7% of one core. Evidence and the sanitized live Mocha console
+are retained in the private development repository; the comparison is
+summarized in [PERFORMANCE.md](PERFORMANCE.md).
 
 This is a single five-minute first-light observation, not MP-011 endurance or
 production qualification. No benchmark campaign, endurance run, restart/reorg/
@@ -766,8 +767,9 @@ physical mining, physical power-loss, strict combined peak memory, performance
 target residuals, and the mandatory MP-011 seven-day endurance/production gate).
 Linux release-candidate packaging closure does not make the project
 production-ready or authorize a public release. Evidence, exact commands,
-toolchain, source commit and artifact hashes are in
-[`docs/receipts/mp-010c/`](receipts/mp-010c/README.md).
+toolchain, source commit and artifact hashes are summarized in
+[DISTRIBUTION.md](DISTRIBUTION.md) and retained in the private development
+repository.
 
 ## MP-010D update (native Windows portability and release-candidate package)
 
@@ -792,8 +794,9 @@ release candidate. Production MicroPool/miner were left undisturbed.
 
 MP-010D does not close the overall native Windows qualification gate (MP-007B
 W-3) or any production gate. Evidence, exact commands, CI run IDs, toolchain,
-source commit and artifact hashes are in
-[`docs/receipts/mp-010d/`](receipts/mp-010d/README.md).
+source commit and artifact hashes are summarized in
+[DISTRIBUTION.md](DISTRIBUTION.md) and retained in the private development
+repository.
 
 
 ## RELEASE-001 update (0.1.0 Early Access draft release preparation)

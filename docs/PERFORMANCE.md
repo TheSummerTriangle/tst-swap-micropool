@@ -452,6 +452,8 @@ cover Debug/Release 60/60, targeted ASan+UBSan 17/17, TSan 17/17.
 
 ## 0.1.0 Early Access measured comparison with the original MicroPool (MP-010B)
 
+`g/s` is completed Cuckaroo29s graphs per second.
+
 A single controlled five-minute mainnet first-light comparison was recorded in
 `docs/receipts/mp-010b/comparison.md` (receipts excluded from the distributed
 corresponding-source archive; retained in the development repository). Both

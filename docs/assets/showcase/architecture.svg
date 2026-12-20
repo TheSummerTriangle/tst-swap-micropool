@@ -1,51 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" role="img" aria-labelledby="t d">
-  <title id="t">TST Swap MicroPool architecture</title>
-  <desc id="d">TST Swap Miner sends jobs and shares to TST Swap MicroPool over the legacy pool protocol. MicroPool talks to the operator's local Swap daemon over JSON-RPC, and the daemon connects to the Swap peer-to-peer network.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 562" width="480" height="562" role="img" aria-labelledby="t d">
+  <title id="t">How TST Swap MicroPool fits together</title>
+  <desc id="d">TST Swap Miner sends jobs and shares to TST Swap MicroPool over the MicroPool pool protocol. MicroPool takes work from, and submits blocks to, your own local Swap node over JSON-RPC. The node connects to the Swap network.</desc>
   <!-- SPDX-License-Identifier: GPL-3.0-or-later. Original artwork. Palette: Catppuccin Mocha. -->
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
       <path d="M0,0 L8,3 L0,6 Z" fill="#89b4fa"/>
     </marker>
   </defs>
-  <rect width="1200" height="420" rx="18" fill="#1e1e2e"/>
-  <rect x="0.75" y="0.75" width="1198.5" height="418.5" rx="17.25" fill="none" stroke="#313244" stroke-width="1.5"/>
-  <text x="48" y="54" font-family="Inter, 'DejaVu Sans', sans-serif" font-size="15" font-weight="600" letter-spacing="2" fill="#89b4fa">SELF-HOSTED SOLO MINING</text>
-  <text x="48" y="79" font-family="Inter, 'DejaVu Sans', sans-serif" font-size="14" fill="#7f849c">One operator, one local node, no third-party pool.</text>
-
-  <rect x="40" y="130" width="220" height="150" rx="14" fill="#181825" stroke="#313244" stroke-width="1.5"/>
-  <text x="64" y="170" font-family="Inter, 'DejaVu Sans', sans-serif" font-size="18" font-weight="600" fill="#cdd6f4">TST Swap Miner</text>
-  <text x="64" y="202" font-family="Inter, 'DejaVu Sans', sans-serif" font-size="13" fill="#a6adc8">GPU solver</text>
-  <text x="64" y="225" font-family="Inter, 'DejaVu Sans', sans-serif" font-size="13" fill="#a6adc8">Cuckaroo29s</text>
-  <text x="64" y="248" font-family="Inter, 'DejaVu Sans', sans-serif" font-size="13" fill="#a6adc8">legacy pool protocol</text>
-
-  <rect x="340" y="130" width="220" height="150" rx="14" fill="#24273a" stroke="#89b4fa" stroke-width="2"/>
-  <text x="364" y="170" font-family="Inter, 'DejaVu Sans', sans-serif" font-size="18" font-weight="600" fill="#cdd6f4">TST Swap MicroPool</text>
-  <text x="364" y="202" font-family="Inter, 'DejaVu Sans', sans-serif" font-size="13" fill="#a6adc8">CPU verification</text>
-  <text x="364" y="225" font-family="Inter, 'DejaVu Sans', sans-serif" font-size="13" fill="#a6adc8">jobs · shares · lifecycle</text>
-  <text x="364" y="248" font-family="Inter, 'DejaVu Sans', sans-serif" font-size="13" fill="#a6adc8">SQLite receipts</text>
-
-  <rect x="640" y="130" width="220" height="150" rx="14" fill="#181825" stroke="#313244" stroke-width="1.5"/>
-  <text x="664" y="170" font-family="Inter, 'DejaVu Sans', sans-serif" font-size="18" font-weight="600" fill="#cdd6f4">Swap daemon</text>
-  <text x="664" y="202" font-family="Inter, 'DejaVu Sans', sans-serif" font-size="13" fill="#a6adc8">local JSON-RPC</text>
-  <text x="664" y="225" font-family="Inter, 'DejaVu Sans', sans-serif" font-size="12" fill="#a6adc8">get_info / getblocktemplate</text>
-  <text x="664" y="248" font-family="Inter, 'DejaVu Sans', sans-serif" font-size="12" fill="#a6adc8">submitblock (opt-in)</text>
-
-  <rect x="940" y="130" width="220" height="150" rx="14" fill="#181825" stroke="#313244" stroke-width="1.5"/>
-  <text x="964" y="170" font-family="Inter, 'DejaVu Sans', sans-serif" font-size="18" font-weight="600" fill="#cdd6f4">Swap network</text>
-  <text x="964" y="202" font-family="Inter, 'DejaVu Sans', sans-serif" font-size="13" fill="#a6adc8">P2P · Swap (XWP)</text>
-  <text x="964" y="225" font-family="Inter, 'DejaVu Sans', sans-serif" font-size="13" fill="#a6adc8">peers · blocks · txs</text>
-  <text x="964" y="248" font-family="Inter, 'DejaVu Sans', sans-serif" font-size="13" fill="#a6adc8">public chain</text>
-
-  <line x1="272" y1="205" x2="330" y2="205" stroke="#89b4fa" stroke-width="2" marker-end="url(#arrow)"/>
-  <text x="300" y="192" text-anchor="middle" font-family="Inter, 'DejaVu Sans', sans-serif" font-size="11" fill="#a6adc8">jobs/shares</text>
-
-  <line x1="572" y1="205" x2="630" y2="205" stroke="#89b4fa" stroke-width="2" marker-end="url(#arrow)"/>
-  <text x="600" y="192" text-anchor="middle" font-family="Inter, 'DejaVu Sans', sans-serif" font-size="11" fill="#a6adc8">JSON-RPC</text>
-
-  <line x1="872" y1="205" x2="930" y2="205" stroke="#89b4fa" stroke-width="2" marker-end="url(#arrow)"/>
-  <text x="900" y="192" text-anchor="middle" font-family="Inter, 'DejaVu Sans', sans-serif" font-size="11" fill="#a6adc8">P2P</text>
-
-  <line x1="380" y1="310" x2="820" y2="310" stroke="#45475a" stroke-width="1"/>
-  <text x="600" y="342" text-anchor="middle" font-family="Inter, 'DejaVu Sans', sans-serif" font-size="13" fill="#a6adc8">Target architecture: your miners, your pool, your node. No account, no cloud, no developer fee.</text>
-  <text x="600" y="368" text-anchor="middle" font-family="Inter, 'DejaVu Sans', sans-serif" font-size="12" fill="#7f849c">Development build is loopback-only: isolated mock or testnet/fakechain paths; mainnet is not enabled.</text>
+  <rect width="480" height="562" rx="18" fill="#1e1e2e"/>
+  <rect x="0.75" y="0.75" width="478.5" height="560.5" rx="17.25" fill="none" stroke="#313244" stroke-width="1.5"/>
+  <rect x="40" y="28" width="400" height="100" rx="14" fill="#181825" stroke="#45475a" stroke-width="1.5"/><text x="64" y="66" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'DejaVu Sans', sans-serif" font-size="21" font-weight="600" fill="#cdd6f4">TST Swap Miner</text><text x="64" y="94" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'DejaVu Sans', sans-serif" font-size="15" fill="#a6adc8">Finds proofs on your NVIDIA GPU</text><rect x="40" y="196" width="400" height="100" rx="14" fill="#24273a" stroke="#89b4fa" stroke-width="2"/><text x="64" y="234" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'DejaVu Sans', sans-serif" font-size="21" font-weight="600" fill="#cdd6f4">TST Swap MicroPool</text><text x="64" y="262" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'DejaVu Sans', sans-serif" font-size="15" fill="#a6adc8">Verifies shares, keeps the block ledger,</text><text x="64" y="284" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'DejaVu Sans', sans-serif" font-size="15" fill="#a6adc8">builds and submits blocks</text><rect x="40" y="364" width="400" height="100" rx="14" fill="#181825" stroke="#45475a" stroke-width="1.5"/><text x="64" y="402" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'DejaVu Sans', sans-serif" font-size="21" font-weight="600" fill="#cdd6f4">Your Swap node</text><text x="64" y="430" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'DejaVu Sans', sans-serif" font-size="15" fill="#a6adc8">Local daemon, in sync with the</text><text x="64" y="452" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'DejaVu Sans', sans-serif" font-size="15" fill="#a6adc8">Swap network</text><line x1="100" y1="136" x2="100" y2="186" stroke="#89b4fa" stroke-width="2" marker-end="url(#arrow)"/><text x="124" y="167.0" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#a6adc8">jobs and shares</text><line x1="100" y1="304" x2="100" y2="354" stroke="#89b4fa" stroke-width="2" marker-end="url(#arrow)"/><text x="124" y="335.0" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#a6adc8">JSON-RPC</text>
+  <line x1="40" y1="496" x2="440" y2="496" stroke="#313244" stroke-width="1"/>
+  <text x="240.0" y="524" text-anchor="middle" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'DejaVu Sans', sans-serif" font-size="15" fill="#a6adc8">Your miners, your pool, your node.</text>
+  <text x="240.0" y="545" text-anchor="middle" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'DejaVu Sans', sans-serif" font-size="15" fill="#a6adc8">No account, no cloud, no developer fee.</text>
 </svg>

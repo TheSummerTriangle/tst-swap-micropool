@@ -4,114 +4,76 @@
 </p>
 
 <p align="center">
-  <strong>Self-hosted solo mining for Swap (XWP).</strong><br>
-  A native personal pool for your own node, built to pair with TST Swap Miner.<br>
-  Open source, no account, no cloud, no developer fee.
+  <strong>Your own Swap (XWP) mining pool, on your own node.</strong><br>
+  A lightweight, native personal pool for solo miners, built to pair with TST Swap Miner.<br>
+  Open source. No account. Nothing runs in the cloud. Zero developer fee.
 </p>
 
 <p align="center">
   <a href="#download"><strong>Download</strong></a> &nbsp;·&nbsp;
   <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
+  <a href="#performance">Performance</a> &nbsp;·&nbsp;
   <a href="docs/README.md">Documentation</a> &nbsp;·&nbsp;
   <a href="https://github.com/TheSummerTriangle/tst-swap-miner">TST Swap Miner</a>
 </p>
 
+TST Swap MicroPool sits between your miners and your own Swap node. Miners connect
+to it, it takes work straight from your node, checks every share, and can submit
+the blocks you find. There is no public pool, no sign-up and nobody in the middle.
+It is a single folder for Linux or Windows, written in native C++.
+
+## Why TST Swap MicroPool
+
+- **Solo, self-hosted, yours.** Your miners, your pool, your node. No account, no payout engine and no
+  developer fee. The only thing it asks for is a public receiving address, never a private key or seed.
+- **Small and quick.** No installer, service or runtime to set up. In a five-minute mainnet test it used
+  about 18× less memory than the original MicroPool and answered shares about 30× faster.
+  [Details](#performance), including the CPU trade-off.
+- **Every share checked.** Each share is verified on the CPU against exact Cuckaroo29s and 128-bit
+  target rules, cross-checked against official Swap reference code.
+- **A block history that survives restarts.** Block candidates, submissions and outcomes are kept in a
+  local SQLite database. After a restart or crash the pool picks up where it left off, and it never
+  blindly resubmits a block whose outcome is unknown.
+- **A terminal monitor worth keeping open.** A read-only [Mocha console](#the-mocha-console) shows
+  workers, shares, blocks and your node at a glance, in the same Catppuccin Mocha look as the miner.
+
 > [!IMPORTANT]
-> **Early Access preview — not production-ready.** TST Swap MicroPool 0.1.0
-> Linux x86_64 and Windows x64 packages are unsigned, built from the same
-> verified source revision, and prepared as a draft release pending owner
-> approval. MP-007B
-> W-1..W-3 Windows qualification and MP-011 endurance, restart/reorg/failure and
-> power-loss gates remain open. Mainnet is an explicit self-hosted solo-pool
-> opt-in. The mining protocol is plain TCP without TLS or authentication;
-> never expose the listener to the internet. See
-> [release notes](docs/RELEASE-NOTES-0.1.0.md) and
-> [release gates](docs/RELEASE-GATES.md).
+> **Early Access.** 0.1.0 is an unsigned preview and not yet production-ready. Windows
+> qualification, long-duration endurance, restart and power-loss testing are still open
+> ([release gates](docs/RELEASE-GATES.md)). Mainnet mode is an explicit opt-in. The mining
+> protocol is plain TCP with no TLS or authentication: run the pool on a network you control and
+> never expose its port to the internet.
 
 ## Download
 
-**TST Swap MicroPool 0.1.0 Early Access** — Linux x86_64, Windows x64 and
-corresponding source from the same verified source revision.
+**TST Swap MicroPool 0.1.0 Early Access**
 
-- **[Linux x86_64](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-linux-x86_64.tar.zst)**: `tst-swap-micropool-linux-x86_64.tar.zst`
-- **[Windows x64](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-win64.zip)**: `tst-swap-micropool-win64.zip`
-- **[Corresponding source](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-corresponding-source.tar.zst)**: `tst-swap-micropool-corresponding-source.tar.zst`
+- **[Download for Linux](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-linux-x86_64.tar.zst)**: x86_64<br>
+  `tst-swap-micropool-linux-x86_64.tar.zst`
+- **[Download for Windows](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-win64.zip)**: Windows x64<br>
+  `tst-swap-micropool-win64.zip`
 
-Verify against release
-[SHA256SUMS](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/SHA256SUMS)
-and in-package checksums:
-[corresponding-source.manifest.json](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/corresponding-source.manifest.json),
-[build-receipt.json](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/build-receipt.json),
-[release page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access).
+The pool runs on the CPU: no GPU, CUDA toolkit or installer. To mine mainnet you need your own
+synchronized Swap node on the same machine.
+[Verify the checksum](docs/INSTALLATION.md#verify-the-package) before you run anything.
 
-## Features
-
-- **Self-hosted solo architecture.** Your miners, pool and node; no account, payout engine, cloud or developer fee.
-- **Exact consensus verification.** Cuckaroo29s cycles, exact 128-bit targets and v11 template/block construction, cross-checked against an official Swap oracle and Python checks.
-- **Strict daemon bridge.** Bounded JSON-RPC polling with readiness, tip-authority, freshness and reorg rules on a dedicated worker.
-- **Durable, bounded ledger.** SQLite WAL ledger for candidates, submissions, attempts and reconciliation, with crash recovery, no blind retry and fail-closed limits.
-
-## Architecture
-
-<p align="center">
-  <img src="docs/assets/showcase/architecture.svg" alt="Architecture diagram: TST Swap Miner to TST Swap MicroPool over the legacy pool protocol; MicroPool to a local Swap daemon over JSON-RPC; the daemon to the Swap network." width="100%">
-</p>
-
-TST Swap Miner speaks the legacy MicroPool protocol; TST Swap MicroPool verifies
-shares on CPU, manages templates and jobs, builds block candidates and
-reconciles the block lifecycle. Your local Swap daemon is the only boundary to
-the Swap network. The pool needs a public receiving address, never a private
-key. See [architecture](docs/ARCHITECTURE.md).
-
-## The Mocha console
-
-<p align="center">
-  <img src="docs/assets/showcase/console.png" alt="The TST Swap MicroPool Mocha console MOCK preview: TST text mark, overview and graph-rate panel, and status fields in Catppuccin Mocha colors." width="86%">
-</p>
-
-<p align="center">
-  <sub>Illustrative MOCK render from synthetic fixture data, not a measurement.</sub>
-</p>
-
-The headless server can write a local read-only telemetry snapshot for
-`mp-micropool-console`, in the same Catppuccin Mocha palette and TST text mark
-as TST Swap Miner. The monitor is read-only; the setup wizard writes local JSON
-without starting anything. See the [console guide](docs/CONSOLE.md).
-
-## Performance
-
-One controlled five-minute mainnet observation (MP-010B) used the same Windows
-RTX 3080 12 GB miner, GPU, driver and loopback mainnet daemon (difficulty 8)
-across two ~300 s windows:
-
-| Measurement | Original MicroPool | TST Swap MicroPool |
-|---|---:|---:|
-| Miner share RTT mean (p95 / max) | 13.397 ms (21 / 29 ms) | 0.441 ms (1.0 / 1.0 ms) |
-| Pool resident memory mean (max) | 153,523 kB (159,852 kB) | 8,554 kB (8,712 kB) |
-| Pool CPU mean (% of one logical core) | 6.296% | 16.745% |
-| Shares accepted in window | 128 / 128 | 136 / 136 |
-| Miner rolling graph rate mean | 13.745 g/s | 13.671 g/s (-0.54%) |
-| Blocks | 17 `BLOCK FOUND` log lines | 13 new confirmed, 0 rejected/unknown/orphaned |
-| Pool errors | 0 error lines | 0 warnings/errors |
-
-`g/s` is completed Cuckaroo29s graphs per second. This is one five-minute
-observation, not a benchmark campaign or qualification. Block discovery is
-probabilistic; the new pool used more CPU and ~17.9x less resident memory on
-mean. Method and single-host MP-007 results:
-[performance](docs/PERFORMANCE.md) and
-[release notes](docs/RELEASE-NOTES-0.1.0.md).
+Checksums and provenance, all on the [release page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access):
+[SHA256SUMS](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/SHA256SUMS),
+[source manifest](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/corresponding-source.manifest.json),
+[build receipt](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/build-receipt.json) and the
+[corresponding source](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-corresponding-source.tar.zst).
 
 ## Quick start
 
-Extract a verified package, then run setup, the server and the monitor in
-another terminal.
+Extract the package, open a terminal in its folder and run setup. The wizard writes a local
+configuration file and starts nothing.
 
 **Linux**
 
 ```sh
 ./tst-swap-micropool setup --config micropool-config.json
 ./tst-swap-micropool server --config micropool-config.json
-# In another terminal:
+# In a second terminal:
 ./tst-swap-micropool monitor --snapshot micropool-telemetry.json
 ```
 
@@ -120,45 +82,105 @@ another terminal.
 ```powershell
 .\tst-swap-micropool.cmd setup --config micropool-config.json
 .\tst-swap-micropool.cmd server --config micropool-config.json
-# In another terminal:
+# In a second terminal:
 .\tst-swap-micropool.cmd monitor --snapshot micropool-telemetry.json
 ```
 
-The wizard writes local JSON and never asks for a private key or seed. Mock mode
-uses packaged fixtures; mainnet is option `3` and requires a synchronized
-mainnet daemon, durable persistence and a persistent listen port. Read
-[mainnet deployment](docs/MAINNET-DEPLOYMENT.md) before cutover. See
-[installation](docs/INSTALLATION.md) for verification and
-[distribution](docs/DISTRIBUTION.md) for a source build.
+Choose **Mock** in setup to look around with packaged fixtures, with no node or miner needed.
+**Mainnet** (option `3`) is a deliberate opt-in: it needs your synchronized node, durable storage
+and a fixed listen port, so read [Mainnet deployment](docs/MAINNET-DEPLOYMENT.md) first.
+Then, in TST Swap Miner's setup, enter the pool's host and port and your public address.
+More: [installation](docs/INSTALLATION.md), [quick start guide](docs/QUICK-START.md),
+[building from source](docs/DISTRIBUTION.md).
+
+## The Mocha console
+
+<p align="center">
+  <img src="docs/assets/showcase/console.png" alt="The TST Swap MicroPool console in a terminal: the TST mark, a status panel with graph rate, workers, shares, blocks, node and storage state, and the block lifecycle with a candidate ledger, in Catppuccin Mocha colors." width="86%">
+</p>
+
+<p align="center">
+  <sub>Output of the console's own code, rendered from synthetic fixture data in mock mode. No pool, node, miner or wallet was involved,<br>
+  and none of the values is a measurement.</sub>
+</p>
+
+`monitor` opens a read-only view of the running pool. Press a key to move around without leaving the terminal:
+`H` overview, `S` shares and workers, `B` blocks, `N` node and network, `P` storage, `?` help, `Q` quit.
+Quitting the monitor never stops the pool. See the [console guide](docs/CONSOLE.md).
+
+## How it fits together
+
+<p align="center">
+  <img src="docs/assets/showcase/architecture.svg" alt="Architecture diagram: TST Swap Miner sends jobs and shares to TST Swap MicroPool over the MicroPool pool protocol; MicroPool talks to your own Swap node over JSON-RPC; the node connects to the Swap network." width="440">
+</p>
+
+TST Swap Miner finds proofs on the GPU and sends shares over the same pool protocol as the original
+MicroPool. TST Swap MicroPool verifies them on the CPU, hands out jobs built from templates taken from
+your node and, when a share is also a block and you have enabled submission, builds the block and
+submits it through the node's JSON-RPC. Your node is the pool's only link to the Swap network.
+Details: [architecture](docs/ARCHITECTURE.md).
+
+## Performance
+
+<p align="center">
+  <img src="docs/assets/showcase/comparison.svg" alt="Bar chart comparing the original MicroPool with TST Swap MicroPool. Mean share round-trip time: 13.4 ms against 0.44 ms, about 30 times lower. Pool resident memory: 153,523 kB against 8,554 kB, 17.9 times lower. Pool CPU: 6.3% against 16.7% of one core, 2.7 times higher." width="640">
+</p>
+
+The same Windows RTX 3080 12 GB miner mined against the same loopback mainnet node (difficulty 8),
+first through the original MicroPool and then through TST Swap MicroPool, for about five minutes each.
+Memory use dropped by about 18× and shares were answered about 30× faster, while the miner's graph rate
+stayed essentially unchanged. The trade-off is CPU: the new pool used about 2.7× more of one core,
+the cost of exact verification and the node bridge.
+
+| | Original MicroPool | TST Swap MicroPool |
+|---|---:|---:|
+| Share round-trip, mean (p95) | 13.397 ms (21 ms) | 0.441 ms (1.0 ms) |
+| Pool memory, mean (max) | 153,523 kB (159,852 kB) | 8,554 kB (8,712 kB) |
+| Pool CPU, mean, % of one core | 6.296% | 16.745% |
+| Shares accepted | 128 of 128 | 136 of 136 |
+| Miner graph rate, mean | 13.745 g/s | 13.671 g/s (−0.54%) |
+
+`g/s` is completed Cuckaroo29s graphs per second. This is one five-minute window per pool, an
+observation and not a benchmark campaign or an endurance test, so read the ratios as indicative.
+Neither pool rejected a share or logged an error. Both found blocks at this difficulty, but block
+discovery is probabilistic and says nothing about relative yield. The full table, method and
+single-host development results are in [performance](docs/PERFORMANCE.md) and the
+[release notes](docs/RELEASE-NOTES-0.1.0.md).
+
+## Pair it with TST Swap Miner
+
+[TST Swap Miner](https://github.com/TheSummerTriangle/tst-swap-miner) is the GPU miner this pool was
+built for: open-source Swap mining for NVIDIA GPUs, zero developer fee, and the same Mocha console.
+Together they make a complete self-hosted stack, from GPU to node, with no one else involved.
+In the miner's setup, enter your pool's host and port and your public address. Both speak the
+same pool protocol; the miner's [MicroPool guide](https://github.com/TheSummerTriangle/tst-swap-miner/blob/main/docs/MICROPOOL.md)
+covers its side of the connection.
 
 ## Documentation
 
-Start with the [documentation index](docs/README.md). Operator guides:
-[installation](docs/INSTALLATION.md), [quick start](docs/QUICK-START.md),
-[release notes](docs/RELEASE-NOTES-0.1.0.md),
-[mainnet deployment](docs/MAINNET-DEPLOYMENT.md),
-[server configuration](docs/SERVER-CONFIGURATION.md) and
-[Mocha console](docs/CONSOLE.md). Reference:
-[architecture](docs/ARCHITECTURE.md), [performance](docs/PERFORMANCE.md),
-[release gates](docs/RELEASE-GATES.md) and
-[license audit](docs/LICENSE-AUDIT.md). Questions and bugs:
-[open an issue](https://github.com/TheSummerTriangle/tst-swap-micropool/issues)
-with version, OS, command and sanitised logs; never share private keys, seed
-words or wallet secrets.
+| Guide | Covers |
+|---|---|
+| [Installation](docs/INSTALLATION.md) | Requirements, checksum, update and removal |
+| [Quick start](docs/QUICK-START.md) | From package to a running pool |
+| [Mainnet deployment](docs/MAINNET-DEPLOYMENT.md) | Opt-in, listener, startup, migration and rollback |
+| [Server configuration](docs/SERVER-CONFIGURATION.md) | Every flag, default and validation rule |
+| [Mocha console](docs/CONSOLE.md) | Panels, keys and the setup wizard |
+| [Architecture](docs/ARCHITECTURE.md) | Layers, invariants and design decisions |
+| [Release notes](docs/RELEASE-NOTES-0.1.0.md) and [gates](docs/RELEASE-GATES.md) | What 0.1.0 includes, what is qualified and what is still open |
 
-## TST Swap Miner
+Everything else, including protocol, consensus and storage reference: [all documentation](docs/README.md).
 
-[TST Swap Miner](https://github.com/TheSummerTriangle/tst-swap-miner) is the
-companion GPU miner for Windows and Linux: zero developer fee, a Mocha console
-and the same TST identity. Both share the legacy MicroPool wire protocol; see
-its [MicroPool guide](https://github.com/TheSummerTriangle/tst-swap-miner/blob/main/docs/MICROPOOL.md).
+## Support
+
+Questions and bug reports: [open an issue](https://github.com/TheSummerTriangle/tst-swap-micropool/issues)
+with your version, operating system, the command you ran and sanitized logs. Never share private keys,
+seed words or wallet secrets. To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## License
 
 TST Swap MicroPool is licensed under **GPL-3.0-or-later**; see [LICENSE](LICENSE).
-The no-developer-fee policy is project policy, not an extra restriction on GPL
-rights. Upstream components keep their own licenses: see the
-[license audit](docs/LICENSE-AUDIT.md).
+The zero-fee promise is project policy, not an extra restriction on your GPL rights.
+Upstream components keep their own licenses: see the [license audit](docs/LICENSE-AUDIT.md).
 
 <p align="center">
   <img src="docs/assets/showcase/mark.svg" alt="" width="36"><br>

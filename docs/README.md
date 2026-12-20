@@ -5,14 +5,12 @@ Start with the guides below. Everything after them is reference material for
 operators, contributors and anyone checking the evidence. Back to the
 [project README](../README.md).
 
-> **Early Access preview.** TST Swap MicroPool 0.1.0 is not production-ready.
-> Unsigned Linux x86_64 and Windows x64 packages are prepared from the same
-> verified source revision as a draft release pending owner approval; full
-> MP-007B W-1..W-3 Windows qualification, MP-011 endurance/production gates and
-> previously open gates remain open. Mainnet is an explicit opt-in mode with
-> mandatory durable persistence and daemon network identity validation; mock and
-> live-isolated testing modes retain loopback ephemeral listeners. See
-> [release notes](RELEASE-NOTES-0.1.0.md) and [release gates](RELEASE-GATES.md).
+> **Early Access preview.** TST Swap MicroPool 0.1.0 is an unsigned preview and
+> not yet production-ready. Windows qualification, long-duration endurance,
+> restart and power-loss testing are still open. Mainnet is an explicit opt-in
+> mode with mandatory durable persistence and daemon network identity
+> validation. See the [release notes](RELEASE-NOTES-0.1.0.md) and
+> [release gates](RELEASE-GATES.md).
 
 ## Start here
 
@@ -57,7 +55,7 @@ operators, contributors and anyone checking the evidence. Back to the
 | [Storage schema](STORAGE-SCHEMA.md) | Tables, columns, constraints and schema versions |
 | [Crash recovery](CRASH-RECOVERY.md) | Process-crash recovery policy, validation and limits |
 | [Nonce epochs](NONCE-EPOCHS.md) | Persistent nonce epoch reservation and restart safety |
-| [Performance](PERFORMANCE.md) | Proposed targets, development observations and MP-007 qualification results |
+| [Performance](PERFORMANCE.md) | Measured comparison with the original MicroPool, development observations and targets |
 | [Observatory integration](OBSERVATORY-INTEGRATION.md) | Future loopback-only telemetry integration design |
 
 ## Provenance and evidence
@@ -80,5 +78,6 @@ verified. They are not user documentation.
 
 | Document | What it covers |
 |---|---|
-| [Showcase notes](showcase-001/README.md) | MP-SHOWCASE-001 scope, checks and README previews |
+| [Presentation notes](showcase-001/README.md) | How the README and brand assets are made, checked and regenerated |
+| [Publication plan](PUBLICATION-PLAN.md) | How the Early Access release is staged for publication |
 | [Asset notes](assets/showcase/README.md) | Fonts, palette, provenance and regeneration of brand assets |

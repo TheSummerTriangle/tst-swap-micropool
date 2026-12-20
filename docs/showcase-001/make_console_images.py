@@ -67,11 +67,25 @@ def mark_rows(html_text):
     return "\n".join(out)
 
 
-def render_image(files, out_name, window_size):
-    body = "\n\n".join(
-        PREVIEWS.joinpath(name).read_text(encoding="utf-8").rstrip("\n")
-        for name in files
-    )
+def preview(name):
+    return PREVIEWS.joinpath(name).read_text(encoding="utf-8").rstrip("\n")
+
+
+def hero_body():
+    """TST mark, the main status panel and the block lifecycle.
+
+    summary-100.ansi opens with the mark and a short state block that the
+    status panel repeats, so keep the mark, drop the repeated block and join the
+    status panel to the blocks panel. Every line comes from the retained previews.
+    """
+    summary = preview("summary-100.ansi").split("\n")
+    plain = [re.sub(r"\x1b\[[0-9;]*m", "", line) for line in summary]
+    mark = summary[:3]
+    panel = next(i for i, line in enumerate(plain) if line.startswith("\u2500\u2500 TST Swap MicroPool"))
+    return "\n".join(mark + [""] + summary[panel:]) + "\n\n" + preview("panel-blocks-100.ansi")
+
+
+def render_image(body, out_name, window_size):
     page = f"""<!doctype html><meta charset="utf-8"><style>
 html,body{{margin:0;background:transparent}}
 .win{{display:inline-block;background:{BASE};border-radius:12px;overflow:hidden;border:1px solid {SURF0}}}
@@ -112,8 +126,12 @@ pre{{margin:0;padding:18px 22px 22px;color:{TEXT};font:14px/1.42 'JetBrainsMonoN
 
 
 def main():
-    render_image(["summary-100.ansi", "panel-overview-100.ansi"], "console.png", "1000,1300")
-    render_image(["panel-shares-100.ansi", "panel-network-100.ansi"], "console-panels.png", "1000,1400")
+    render_image(hero_body(), "console.png", "1000,1300")
+    render_image(
+        preview("panel-shares-100.ansi") + "\n\n" + preview("panel-network-100.ansi"),
+        "console-panels.png",
+        "1000,1400",
+    )
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 TST Swap MicroPool contributors
-"""Documentation and presentation checks for MP-SHOWCASE-001.
+"""Documentation and presentation checks for the front-door README.
 
 Checks local files only: links and anchors, documentation index coverage,
 brand/console assets and README claim discipline. No network access, build,
@@ -83,6 +83,7 @@ LIMITS = {
     "mark.svg": 8_000,
     "wordmark-micropool.svg": 120_000,
     "architecture.svg": 120_000,
+    "comparison.svg": 120_000,
     "console.png": 500_000,
     "console-panels.png": 500_000,
     "social-preview.png": 400_000,
@@ -140,7 +141,6 @@ rules = [
     (r"(?i)\b(fastest|highest[- ]performing|outperform\w*|faster than|beats?)\b", "superiority wording"),
     (r"(?i)\bsupports? (all|every|any) (nvidia|gpu)", "unqualified hardware claim"),
     (r"(?i)\b(works? with|compatible with) (all|any|every) (public )?pools?", "unqualified pool claim"),
-    (r"releases/(latest/)?download", "direct release-asset link (no release exists)"),
     (r"(?i)TODO|FIXME|lorem ipsum", "placeholder text"),
     (r"/home/|C:\\Users|\b192\.168\.|\b10\.\d+\.\d+\.\d+\b", "personal path or private address"),
     (r"[\U0001F300-\U0001FAFF\u2600-\u27BF]", "emoji"),
@@ -151,48 +151,101 @@ for f, text in front.items():
         hay = text if why == "personal path or private address" else strip_code(text)
         for m in re.finditer(pat, hay):
             fails.append(f"{f.relative_to(ROOT)}: {why}: {m.group(0)!r}")
+# The front door speaks to users: no internal mission or gate identifiers.
+for m in re.finditer(r"\b(MP|W|AUD|RC)-\d+[A-Z0-9-]*|(?i:\bmission\b)", strip_code(readme)):
+    fails.append(f"README.md: internal identifier: {m.group(0)!r}")
+if len(re.findall(r"\[!(?:IMPORTANT|WARNING|NOTE|CAUTION)\]", readme)) != 1:
+    fails.append("README must carry exactly one status notice")
+RELEASE = "https://github.com/TheSummerTriangle/tst-swap-micropool/releases"
+TAG = "v0.1.0-early-access"
 required = [
-    (r"(?i)not production-ready", "development status"),
-    (r"(?i)no release or package\s+has been published", "pre-release disclosure"),
-    (r"(?i)mainnet is an explicit opt-in mode", "mainnet disclosure"),
+    (r"(?i)not yet production-ready", "development status"),
+    (r"(?i)never expose its port to the internet", "network safety warning"),
+    (r"(?i)mainnet mode is an explicit opt-in", "mainnet disclosure"),
     (r"GPL-3\.0-or-later", "license"),
-    (r"There is no package yet", "source-only quick start"),
-    (r"no developer fee", "no-fee policy"),
-    (r"never a private key|never asks for a private key", "no private key statement"),
+    (r"(?i)zero developer fee", "no-fee policy"),
+    (r"never a private key or seed", "no private key statement"),
     (r"(?i)none of the values is a measurement", "illustrative console provenance"),
-    (r"https://github\.com/TheSummerTriangle/tst-swap-miner", "companion miner link"),
+    (r"https://github\.com/TheSummerTriangle/tst-swap-miner\)", "companion miner link"),
+    (re.escape(f"{RELEASE}/download/{TAG}/tst-swap-micropool-linux-x86_64.tar.zst"), "Linux download"),
+    (re.escape(f"{RELEASE}/download/{TAG}/tst-swap-micropool-win64.zip"), "Windows download"),
+    (re.escape(f"{RELEASE}/download/{TAG}/SHA256SUMS"), "checksum link"),
+    (re.escape(f"{RELEASE}/download/{TAG}/corresponding-source.manifest.json"), "source manifest link"),
+    (re.escape(f"{RELEASE}/download/{TAG}/build-receipt.json"), "build receipt link"),
+    (re.escape(f"{RELEASE}/download/{TAG}/tst-swap-micropool-corresponding-source.tar.zst"), "corresponding source link"),
+    (re.escape(f"{RELEASE}/tag/{TAG}"), "release page link"),
     (r"docs/assets/showcase/banner\.svg", "banner asset"),
     (r"docs/assets/showcase/architecture\.svg", "architecture asset"),
+    (r"docs/assets/showcase/comparison\.svg", "comparison asset"),
     (r"docs/assets/showcase/console\.png", "console asset"),
-    (r"docs/assets/showcase/console-panels\.png", "console panels asset"),
     (r"docs/PERFORMANCE\.md", "performance link"),
     (r"docs/CONSOLE\.md", "console link"),
     (r"docs/ARCHITECTURE\.md", "architecture link"),
     (r"docs/SERVER-CONFIGURATION\.md", "configuration link"),
+    (r"docs/MAINNET-DEPLOYMENT\.md", "mainnet deployment link"),
     (r"docs/RELEASE-GATES\.md", "release gates link"),
     (r"docs/LICENSE-AUDIT\.md", "license audit link"),
 ]
 for pat, what in required:
     if not re.search(pat, readme):
         fails.append(f"README missing {what}")
-# Performance figures must match the retained MP-007 qualification wording.
+
+# Performance figures: every number shown must come from the retained
+# comparison table in docs/PERFORMANCE.md, and the ratios must follow from it.
 perf = (ROOT / "docs/PERFORMANCE.md").read_text(encoding="utf-8")
-readme_ascii = readme.replace("–", "-")
-for shown in (
-    "0.004-0.007%",
-    "0.177-0.413%",
-    "7,696 KiB",
-    "0.507-0.607 ms",
-    "30.4-31.4",
-    "37.8-44.5",
-    "2.996-3.467 ms",
-    "2.694 ms",
+row = {}
+for key, label in (
+    ("rtt", "Miner share RTT mean"),
+    ("mem", "Pool resident memory mean"),
+    ("cpu", "Pool CPU mean"),
+    ("acc", "Shares accepted in window"),
+    ("rate", "Miner rolling graphrate mean"),
 ):
-    if shown not in readme_ascii:
-        fails.append(f"performance figure {shown} missing from README")
-    if shown not in perf:
-        fails.append(f"performance figure {shown} not found in PERFORMANCE.md")
-notes.append("claim-discipline rules applied; README figures matched to retained qualification")
+    m = re.search(r"^\|\s*" + re.escape(label) + r"[^|]*\|([^|]*)\|([^|]*)\|", perf, re.M)
+    if m:
+        row[key] = (m.group(1).strip(), m.group(2).strip())
+    else:
+        fails.append(f"PERFORMANCE.md comparison row not found: {label}")
+if len(row) == 5:
+    num = lambda t: float(re.search(r"[\d,]+\.?\d*", t).group(0).replace(",", ""))
+    ratios = {
+        "rtt": num(row["rtt"][0]) / num(row["rtt"][1]),
+        "mem": num(row["mem"][0]) / num(row["mem"][1]),
+        "cpu": num(row["cpu"][1]) / num(row["cpu"][0]),
+    }
+    notes.append(
+        "ratios from PERFORMANCE.md: latency %.1fx lower, memory %.1fx lower, CPU %.2fx higher"
+        % (ratios["rtt"], ratios["mem"], ratios["cpu"])
+    )
+    svg = (assets / "comparison.svg").read_text(encoding="utf-8")
+    shown = {
+        "30\u00d7 lower": round(ratios["rtt"]) == 30,
+        "17.9\u00d7 lower": f"{ratios['mem']:.1f}" == "17.9",
+        "2.7\u00d7 higher": f"{ratios['cpu']:.1f}" == "2.7",
+    }
+    for text, ok in shown.items():
+        if not ok:
+            fails.append(f"ratio {text!r} does not follow from PERFORMANCE.md")
+        if text not in svg:
+            fails.append(f"comparison.svg is missing {text!r}")
+    for text in ("about 18\u00d7", "about 30\u00d7", "about 2.7\u00d7"):
+        if text not in readme:
+            fails.append(f"README is missing {text!r}")
+    # README table cells, matched to the retained table (memory is shown rounded to kB).
+    perf_ascii = perf.replace("\u2212", "-")
+    for table_cell in (
+        "13.397 ms (21 ms)", "0.441 ms (1.0 ms)",
+        "153,523 kB (159,852 kB)", "8,554 kB (8,712 kB)",
+        "6.296%", "16.745%", "128 of 128", "136 of 136",
+        "13.745 g/s", "13.671 g/s (\u22120.54%)",
+    ):
+        if table_cell not in readme:
+            fails.append(f"performance figure {table_cell!r} missing from README")
+    for source in ("13.397 ms", "0.441 ms", "153,522.9 kB", "8,553.7 kB", "159,852", "8,712",
+                   "6.296%", "16.745%", "128 / 128", "136 / 136", "13.745 g/s", "13.671 g/s", "-0.54%"):
+        if source not in perf_ascii:
+            fails.append(f"performance figure {source!r} not found in PERFORMANCE.md")
+notes.append("claim-discipline rules applied; README and chart figures matched to the retained comparison")
 
 # 5. no roadmap or agent guidance in front-door navigation
 for f in (ROOT / "README.md", ROOT / "docs/README.md"):

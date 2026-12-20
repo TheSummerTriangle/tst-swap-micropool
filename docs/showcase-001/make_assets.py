@@ -109,7 +109,7 @@ def social_svg():
         f'letter-spacing="-2" fill="{TEXT}">Swap MicroPool</text>'
         f'<text x="{left}" y="{top + gh + 120}" font-family="Inter" font-weight="400" '
         f'font-size="34" fill="{SUB0}">Self-hosted Swap (XWP) solo mining. '
-        f'Open source. No developer fee.</text>'
+        f'Zero developer fee.</text>'
     )
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}">
   <!-- SPDX-License-Identifier: GPL-3.0-or-later. Original artwork. Palette: Catppuccin Mocha. -->

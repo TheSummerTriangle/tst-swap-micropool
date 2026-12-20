@@ -2,7 +2,8 @@
 # Showcase assets
 
 Original artwork for the README and repository presentation, generated from
-code by [`make_assets.py`](../../showcase-001/make_assets.py) and
+code by [`make_assets.py`](../../showcase-001/make_assets.py),
+[`make_diagrams.py`](../../showcase-001/make_diagrams.py) and
 [`make_console_images.py`](../../showcase-001/make_console_images.py).
 
 | File | Use |
@@ -11,13 +12,14 @@ code by [`make_assets.py`](../../showcase-001/make_assets.py) and
 | `mark.svg` | Square mark: the TST lettering on a Blue tile. Reads at 16 px. |
 | `wordmark-micropool.svg` | TST Swap MicroPool lockup. |
 | `social-preview.png` | 1280 × 640 repository social preview, for upload under Settings → General. |
-| `console.png` | Illustrative MOCK console summary and overview from the retained MP-009 preview output. Not a measurement. |
-| `console-panels.png` | Illustrative MOCK shares and network panels from the same preview output. Not a measurement. |
-| `architecture.svg` | The miner, MicroPool, local Swap daemon and Swap network relationship. |
+| `console.png` | Illustrative MOCK console: status panel and block lifecycle from the retained preview output. Not a measurement. |
+| `console-panels.png` | Illustrative MOCK shares and network panels from the same preview output. Not a measurement. Not used in the README. |
+| `architecture.svg` | Miner, MicroPool and your own Swap node, drawn in portrait so it stays legible on a phone. |
+| `comparison.svg` | Original MicroPool against TST Swap MicroPool: share round-trip time, memory and CPU. Values copied from the retained comparison table in `docs/PERFORMANCE.md`. |
 
 Palette: [Catppuccin Mocha](https://github.com/catppuccin/catppuccin) (MIT),
 with Blue `#89b4fa` as the accent. Typefaces: Inter and Inter Display (SIL Open
-Font License 1.1) for the wordmark outlines; JetBrains Mono (SIL Open Font
+Font License 1.1) for the wordmark outlines (the diagrams use live Inter text with a system sans-serif fallback); JetBrains Mono (SIL Open Font
 License 1.1) for the console image.
 
 The TST lettering is drawn on a 5 × 5 grid with one-cell strokes, flat, with no

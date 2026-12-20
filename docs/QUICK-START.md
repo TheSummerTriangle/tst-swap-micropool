@@ -17,7 +17,9 @@ Choose:
    `fixtures/`; no daemon or miner is needed.
 2. **Live-isolated** — connects only to your local isolated `testnet` or
    `fakechain` daemon on loopback; default is read-only.
-3. **Mainnet** — explicit self-hosted mainnet solo-pool opt-in. Requires your
+3. **Mainnet** — explicit self-hosted mainnet solo-pool opt-in. The wizard asks
+   `Enable mainnet block submission? [Y/n]`; the default is **yes**, so pressing
+   Enter enables it, and `n` keeps the pool read-only. Requires your
    public receiving address, a synchronized mainnet daemon on loopback, durable
    persistence, a persistent listening port (loopback default) and deliberate
    private-LAN opt-in if miners run on another LAN host.

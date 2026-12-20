@@ -102,7 +102,8 @@ mp-micropool-console setup --config micropool-config.json
 ```
 
 Choose option `3` (mainnet). The wizard asks for the loopback daemon endpoint,
-public mainnet receiving address, whether to enable mainnet block submission,
+public mainnet receiving address, whether to enable mainnet block submission
+(`Enable mainnet block submission? [Y/n]`: the default is **yes**, so pressing Enter enables it; answer `n` for a read-only pool),
 the listening bind address (loopback default; private LAN needs confirmation)
 and persistent port. It never starts a server, listener, miner or daemon
 connection and never asks for a private key or seed.

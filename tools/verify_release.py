@@ -248,13 +248,16 @@ def smoke_linux(root, work):
     check(out.returncode == 0 and "TST Swap MicroPool" in out.stdout and "setup" in out.stdout
           and "monitor" in out.stdout, "unified launcher help failed")
     out = run_command([root / "tst-swap-micropool", "--version"], root, env)
-    check(out.returncode == 0 and out.stdout.startswith("tst-swap-micropool 0.1.0"),
+    check(out.returncode == 0 and out.stdout.startswith("tst-swap-micropool 0.1.0-early-access"),
           "unified launcher version failed")
+    out = run_command([root / "tst-swap-micropool", "launch", "--help"], root, env)
+    check(out.returncode == 0 and "unified launch" in out.stdout,
+          "unified launch help failed")
     out = run_command([root / "tst-swap-micropool-server", "--help"], root, env)
     check(out.returncode == 0 and "TST Swap MicroPool headless server" in out.stdout,
           "server launcher help failed")
     out = run_command([root / "tst-swap-micropool-console", "--version"], root, env)
-    check(out.returncode == 0 and out.stdout.startswith("tst-swap-micropool 0.1.0"),
+    check(out.returncode == 0 and out.stdout.startswith("tst-swap-micropool 0.1.0-early-access"),
           "console launcher version failed")
     out = run_command([root / "tst-swap-micropool-console", "--help"], root, env)
     check(out.returncode == 0 and "TST Swap MicroPool Mocha terminal console" in out.stdout,
@@ -366,13 +369,16 @@ def smoke_windows(root, work):
     check(out.returncode == 0 and "TST Swap MicroPool" in out.stdout and "setup" in out.stdout
           and "monitor" in out.stdout, "unified Windows launcher help failed: " + out.stderr[:300])
     out = invoke("tst-swap-micropool.cmd", "--version")
-    check(out.returncode == 0 and out.stdout.startswith("tst-swap-micropool 0.1.0"),
+    check(out.returncode == 0 and out.stdout.startswith("tst-swap-micropool 0.1.0-early-access"),
           "unified Windows launcher version failed")
+    out = invoke("tst-swap-micropool.cmd", "launch", "--help")
+    check(out.returncode == 0 and "unified launch" in out.stdout,
+          "unified Windows launch help failed: " + out.stderr[:300])
     out = invoke("tst-swap-micropool-server.cmd", "--help")
     check(out.returncode == 0 and "TST Swap MicroPool headless server" in out.stdout,
           "server Windows launcher help failed")
     out = invoke("tst-swap-micropool-console.cmd", "--version")
-    check(out.returncode == 0 and out.stdout.startswith("tst-swap-micropool 0.1.0"),
+    check(out.returncode == 0 and out.stdout.startswith("tst-swap-micropool 0.1.0-early-access"),
           "console Windows launcher version failed")
     out = invoke("tst-swap-micropool.cmd", "monitor", "--help")
     check(out.returncode == 0 and "TST Swap MicroPool Mocha terminal console" in out.stdout,

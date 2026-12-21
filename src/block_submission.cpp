@@ -1309,6 +1309,8 @@ std::string format_block_lifecycle_metrics(const BlockLifecycleMetrics& m) {
         << ",\"total_candidates\":" << s.total_candidates
         << "},\"current_gauges\":{"
         << "\"pending_reconciliation\":" << s.pending_reconciliation
+        << ",\"unresolved_reconciliation_failures\":"
+        << s.unresolved_reconciliation_failures
         << ",\"pending_submissions\":" << s.pending_submissions
         << ",\"unknown_outcomes\":" << s.unknown_outcomes
         << ",\"reconciliation_work\":" << s.reconciliation_work
@@ -1724,6 +1726,9 @@ void BlockSubmissionController::refresh_saturation() {
     if (persistence_failed_ || async_storage_failure_.load(std::memory_order_acquire)) {
         reason = "persistence_failed";
     } else if (candidates_.size() >= hot_soft_limit()) {
+        // Pending or eligible archival is not reclaimed capacity. Mining
+        // pauses at the soft limit to preserve admission headroom until the
+        // durable archive commit actually frees a hot slot.
         reason = "hot_ledger_capacity";
     } else if (largest_block_bytes_ != 0 &&
                serialized_bytes + byte_reserve > limits_.max_serialized_block_bytes) {
@@ -1743,6 +1748,37 @@ void BlockSubmissionController::refresh_saturation() {
     }
     mining_paused_ = !reason.empty();
     pause_reason_ = reason;
+}
+
+bool BlockSubmissionController::has_reclaimable_terminal_candidate(
+    std::uint64_t now_ms) const {
+    // Archive scheduling backoff: never spin on persistence backpressure or
+    // a rejected archive write.
+    if (now_ms < retention_retry_after_ms_) return false;
+    if (!deferred_.empty() || persistence_backpressure_) return false;
+    if (persistence_failed_ || async_storage_failure_.load(std::memory_order_acquire))
+        return false;
+    if (persistence_configured() && persistence_.capacity) {
+        const PersistenceCapacity capacity = persistence_.capacity();
+        if (capacity.available && !capacity.healthy) return false;
+        // Archival retires a canonical identity into a durable tombstone; do
+        // not treat a candidate as reclaimable when the archive transaction
+        // would refuse for lack of tombstone capacity (fail closed, pause).
+        if (capacity.available && capacity.tombstones_remaining == 0)
+            return false;
+    }
+    for (const auto& record : candidates_) {
+        if (!record.candidate) continue;
+        // Pending archival is not reclaimed capacity.
+        if (record.archive_in_flight || !record.durable_admitted) continue;
+        if (intention_in_flight_.count(record.key) != 0) continue;
+        if (pending_ && pending_->candidate_key == record.key) continue;
+        if (reconcile_.active && !reconcile_.archived &&
+            reconcile_.candidate_key == record.key)
+            continue;
+        if (archive_reason_for(record, now_ms, true) != nullptr) return true;
+    }
+    return false;
 }
 
 void BlockSubmissionController::record_saturated_candidate(
@@ -3645,6 +3681,30 @@ BlockLifecycleMetrics BlockSubmissionController::metrics() const {
             state == BlockState::rejected ||
             state == BlockState::submission_not_sent)
             ++s.pending_reconciliation;
+        const auto observation = record.last_observation;
+        if (!record.archive_in_flight &&
+            (state == BlockState::accepted ||
+             state == BlockState::unknown_outcome ||
+             state == BlockState::confirmed ||
+             state == BlockState::matured ||
+             state == BlockState::orphaned ||
+             state == BlockState::rejected ||
+             state == BlockState::submission_not_sent) &&
+            (observation == ReconciliationObservation::inconclusive_contradictory ||
+             observation == ReconciliationObservation::inconclusive_timeout))
+            ++s.unresolved_reconciliation_failures;
+    }
+    for (const auto& archived : archived_) {
+        const auto& snap = archived.snapshot;
+        if (!snap.had_intention ||
+            (snap.last_observation != ReconciliationObservation::inconclusive_contradictory &&
+             snap.last_observation != ReconciliationObservation::inconclusive_timeout))
+            continue;
+        if (latest_chain_set_ && latest_chain_.tip_height > snap.height &&
+            latest_chain_.tip_height - snap.height >
+                limits_.archived_reconcile_window_blocks)
+            continue;
+        ++s.unresolved_reconciliation_failures;
     }
     s.total_candidates = candidates_.size();
     s.dedup_identities = dedup_index_.size() + archived_identities_.size();
@@ -3745,9 +3805,19 @@ std::uint64_t BlockSubmissionController::next_wake_ms(std::uint64_t now_ms) cons
              state == BlockState::rejected ||
              state == BlockState::submission_not_sent) &&
             record.lifecycle.submission_attempts() != 0 && !record.archive_in_flight) {
-            const std::uint64_t hold_end =
-                add_ms(record.state_entered_ms, limits_.archive_hold_ms);
-            if (hold_end > now_ms) consider(hold_end);
+            if (candidates_.size() >= hot_soft_limit()) {
+                if (deferred_.empty() && has_reclaimable_terminal_candidate(now_ms)) {
+                    consider(now_ms);
+                } else if (deferred_.empty() && retention_retry_after_ms_ > now_ms &&
+                           !persistence_failed_ &&
+                           !async_storage_failure_.load(std::memory_order_acquire)) {
+                    consider(retention_retry_after_ms_);
+                }
+            } else {
+                const std::uint64_t hold_end =
+                    add_ms(record.state_entered_ms, limits_.archive_hold_ms);
+                if (hold_end > now_ms) consider(hold_end);
+            }
         }
     }
     for (const auto& archived : archived_)
@@ -3938,21 +4008,23 @@ BlockSubmissionController::find_archived(std::uint64_t sequence) {
 }
 
 const char* BlockSubmissionController::archive_reason_for(const ManagedCandidate& record,
-                                                          std::uint64_t now_ms) const {
+                                                          std::uint64_t now_ms,
+                                                          bool allow_early) const {
     if (!record.candidate) return nullptr;
     const BlockState state = record.lifecycle.state();
     const bool held = now_ms >= record.state_entered_ms &&
                       now_ms - record.state_entered_ms >= limits_.archive_hold_ms;
+    const bool terminal_window = held || allow_early;
     const bool attempted = record.lifecycle.submission_attempts() != 0;
     switch (state) {
     case BlockState::matured:
-        return held && attempted ? "matured" : nullptr;
+        return terminal_window && attempted ? "matured" : nullptr;
     case BlockState::orphaned:
-        return held && attempted ? "orphaned" : nullptr;
+        return terminal_window && attempted ? "orphaned" : nullptr;
     case BlockState::rejected:
-        return held && attempted ? "rejected" : nullptr;
+        return terminal_window && attempted ? "rejected" : nullptr;
     case BlockState::submission_not_sent:
-        return held && attempted ? "not_sent" : nullptr;
+        return terminal_window && attempted ? "not_sent" : nullptr;
     case BlockState::admitted:
     case BlockState::awaiting_eligibility:
         if (attempted || record.has_intention) return nullptr;
@@ -3972,6 +4044,15 @@ void BlockSubmissionController::run_retention(std::uint64_t now_ms) {
     if (shutdown_ || persistence_failed_ ||
         async_storage_failure_.load(std::memory_order_acquire))
         return;
+    if (now_ms < retention_retry_after_ms_) return;
+    const bool hot_pressure = candidates_.size() >= hot_soft_limit();
+    if (hot_pressure && !deferred_.empty()) {
+        // Ordered durability drains first; schedule a bounded retry instead of
+        // immediately re-waking on every owner-loop pass.
+        retention_retry_after_ms_ =
+            add_ms(now_ms, std::max<std::uint64_t>(1, limits_.eligibility_retry_ms));
+        return;
+    }
     std::vector<std::pair<std::uint64_t, const char*>> due;
     for (const auto& record : candidates_) {
         if (record.archive_in_flight || !record.durable_admitted) continue;
@@ -3979,7 +4060,8 @@ void BlockSubmissionController::run_retention(std::uint64_t now_ms) {
         if (pending_ && pending_->candidate_key == record.key) continue;
         if (reconcile_.active && !reconcile_.archived && reconcile_.candidate_key == record.key)
             continue;
-        if (const char* reason = archive_reason_for(record, now_ms)) due.emplace_back(record.key, reason);
+        if (const char* reason = archive_reason_for(record, now_ms, hot_pressure))
+            due.emplace_back(record.key, reason);
     }
     for (const auto& [key, reason] : due) {
         ManagedCandidate* record = find_by_key(key);
@@ -4008,9 +4090,17 @@ void BlockSubmissionController::run_retention(std::uint64_t now_ms) {
                 return;
             }
             if (rec != nullptr) rec->state_entered_ms = completed_now; // back off
+            retention_retry_after_ms_ =
+                add_ms(completed_now,
+                       std::max<std::uint64_t>(1, limits_.eligibility_retry_ms));
             handle_write_failure(r, "archive_candidate seq=" + std::to_string(key), completed_now);
         };
-        if (!persist_now(std::move(cmd))) return; // backpressure: retry next tick
+        if (!persist_now(std::move(cmd))) {
+            retention_retry_after_ms_ =
+                add_ms(now_ms,
+                       std::max<std::uint64_t>(1, limits_.eligibility_retry_ms));
+            return; // persistence backpressure: bounded retry, no busy loop
+        }
         record->archive_in_flight = true;
     }
 }

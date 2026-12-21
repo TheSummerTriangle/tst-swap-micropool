@@ -9,16 +9,33 @@
 #include <string_view>
 #include <vector>
 
+#include "tst/micropool/chain_rules.hpp"
+
 namespace tst::micropool {
 
 // Shared read-only telemetry model consumed by the headless server snapshot
 // writer and the optional Mocha terminal monitor. It is presentation data
 // only: every proof, job, share and block authority decision remains on the
 // server owner loop and existing receipts/metrics structures.
-inline constexpr std::uint64_t kPoolTelemetrySchemaVersion = 1;
+inline constexpr std::uint64_t kPoolTelemetrySchemaVersion = 2;
+inline constexpr std::uint64_t kPoolTelemetryLegacySchemaVersion = 1;
 // Recent-window capacity for server-side share processing latency samples.
 // The window is bounded so latency telemetry adds fixed, tiny overhead.
 inline constexpr std::size_t kShareLatencySampleCapacity = 256;
+
+// Display-only counters by stale response reason. These never affect share
+// credit, settlement, job expiry, or proof acceptance.
+struct StaleReasonTelemetry {
+    std::uint64_t expired = 0;
+    std::uint64_t superseded_same_height = 0;
+    std::uint64_t height_advanced = 0;
+    std::uint64_t reorg = 0;
+    std::uint64_t replay_saturated = 0;
+    std::uint64_t session_closed = 0;
+    std::uint64_t mining_paused = 0;
+    std::uint64_t settlement_failed = 0;
+    std::uint64_t mismatched = 0;
+};
 
 // Server process resource telemetry. Every field is optional: a platform or
 // failed measurement reports null, never an invented zero.
@@ -71,9 +88,18 @@ struct PoolStatusTelemetry {
     std::uint64_t template_unavailable = 0;
     std::uint64_t template_expired = 0;
     std::uint64_t authoritative_tip_changes = 0;
-    // Display-only estimate basis: sum of accepted share difficulties. Never
-    // used for proof validation or accounting authority.
+    // Display-only estimate basis: sum of uniquely settled accepted share
+    // difficulties. Never used for proof validation or accounting authority.
+    // Stale shares are represented only by the counters above/below.
     double accepted_work_total = 0.0;
+    StaleReasonTelemetry stale_reasons;
+    bool mining_paused = false;
+    std::string mining_pause_reason;
+    std::uint64_t mining_pause_events = 0;
+    std::uint64_t mining_resume_events = 0;
+    std::uint64_t mining_paused_total_ms = 0;
+    std::uint64_t current_pause_ms = 0;
+    std::uint64_t resume_job_broadcasts = 0;
     // Server-side submit processing latency (verification + settlement +
     // response queueing on the owner loop) over a bounded recent window of
     // kShareLatencySampleCapacity completed submissions. This is not network
@@ -98,7 +124,11 @@ struct WorkerTelemetry {
     std::uint64_t duplicate_submissions = 0;
     std::uint64_t mismatched_submissions = 0;
     double accepted_work = 0.0;
+    // Compatibility alias for the estimated effective rate computed from
+    // uniquely settled accepted work over the worker's elapsed connection time.
+    double credited_graphrate_average = 0.0;
     double estimated_graphrate_average = 0.0;
+    StaleReasonTelemetry stale_reasons;
     // Age of the last connection read/write/dispatch activity; null when the
     // session's connection activity is unavailable.
     std::optional<std::uint64_t> last_activity_age_ms;
@@ -137,6 +167,7 @@ struct BlockTelemetry {
     std::uint64_t alternative_proofs = 0;
     std::uint64_t eligibility_failures = 0;
     std::uint64_t reconciliation_errors = 0;
+    std::optional<std::uint64_t> unresolved_reconciliation_failures;
     std::uint64_t total_candidates = 0;
     std::uint64_t current_admitted = 0;
     std::uint64_t current_submission_pending = 0;
@@ -228,8 +259,18 @@ struct PoolTelemetrySnapshot {
     // Configured snapshot writer interval; 0 when unknown.
     std::uint64_t snapshot_interval_ms = 0;
     double estimated_graphrate_average = 0.0;
-    std::string graphrate_source = "pool_verified_share_estimate";
-    std::string graphrate_basis = "accepted share difficulties / process uptime";
+    // Compatibility alias; equals estimated_graphrate_average because only
+    // uniquely settled accepted work contributes to the effective rate.
+    double credited_graphrate_average = 0.0;
+    std::optional<double> rolling_graphrate_average;
+    std::uint64_t graphrate_elapsed_ms = 0;
+    std::uint64_t graphrate_rolling_window_ms = swap_graphrate_rolling_window_ms;
+    std::string graphrate_units = "graphs_per_second";
+    std::uint64_t graphrate_cycle_yield_denominator =
+        swap_cuckaroo29s_expected_cycle_yield_denominator;
+    std::string graphrate_source = "pool_settled_accepted_share_estimate";
+    std::string graphrate_basis =
+        "estimated effective: 32 * settled accepted share difficulty / elapsed time (includes pauses)";
     ProcessTelemetry process;
     CapacityTelemetry capacity;
     PoolStatusTelemetry pool;
@@ -244,8 +285,10 @@ struct PoolTelemetrySnapshot {
 // according to the documented schema) for the local read-only snapshot file.
 std::string format_pool_telemetry_json(const PoolTelemetrySnapshot& snapshot);
 
-// Strict schema-v1 parser for the monitor and tests. Unknown optional fields
-// are tolerated; wrong types, missing required objects or a newer schema fail.
+// Strict schema-v2 parser for the monitor and tests; legacy schema-v1
+// snapshots are accepted and converted to physical graph/s with explicit
+// legacy basis. Unknown optional fields are tolerated; wrong types, missing
+// required objects or an unsupported schema fail.
 bool parse_pool_telemetry_json(std::string_view json,
                                PoolTelemetrySnapshot& snapshot,
                                std::string& error);

@@ -450,7 +450,7 @@ Correctness/sanitizer suites were not rerun here; PR #24 receipts at `5b761b7`
 cover Debug/Release 60/60, targeted ASan+UBSan 17/17, TSan 17/17.
 
 
-## 0.1.0 Early Access measured comparison with the original MicroPool (MP-010B)
+## 0.1.0-early-access measured comparison with the original MicroPool (MP-010B)
 
 `g/s` is completed Cuckaroo29s graphs per second.
 

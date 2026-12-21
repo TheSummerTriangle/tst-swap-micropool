@@ -127,7 +127,7 @@ def main():
             port = int(listening["port"])
             snapshot = wait_for_file(
                 snapshot_path,
-                lambda data: data.get("schema_version") == 1
+                lambda data: data.get("schema_version") == 2
                 and data.get("process_active") is True)
             check(snapshot is not None, "telemetry snapshot was not written")
             check(snapshot.get("mock") is True and snapshot.get("mode") == "mock",
@@ -161,7 +161,7 @@ def main():
                 encoding="utf-8", errors="replace", timeout=10)
             check(as_json.returncode == 0, "redirected JSON mode failed")
             parsed = json.loads(as_json.stdout)
-            check(parsed.get("schema_version") == 1 and parsed.get("source") == "pool",
+            check(parsed.get("schema_version") == 2 and parsed.get("source") == "pool",
                   "redirected JSON schema mismatch")
 
             wizard_path = work / "wizard-config.json"
@@ -207,7 +207,7 @@ def main():
                 check(monitor.wait_for("Accepted-share notifications On", 5),
                       "interactive A toggle failed")
                 monitor.write("H")
-                check(monitor.wait_for("overview and graph rate", 5),
+                check(monitor.wait_for("Effective rate", 5),
                       "interactive H panel failed")
                 monitor.write("Q")
                 rc_monitor = monitor.wait_exit(8)
@@ -227,7 +227,7 @@ def main():
                 cwd=str(work), env=env, capture_output=True, text=True,
                 encoding="utf-8", errors="replace", timeout=10)
             check(restored.returncode == 0
-                  and "Accepted-share notifications (On)" in restored.stdout,
+                  and "Accepted shares  On" in restored.stdout,
                   "saved preferences were not loaded")
 
             client = socket.create_connection(("127.0.0.1", port), timeout=3)

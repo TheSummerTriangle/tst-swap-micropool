@@ -357,8 +357,11 @@ struct BlockLifecycleLimits {
     // shares for already-issued work can still be retained) and resumes when
     // archival frees room. Unresolved candidates are never archived.
     std::size_t admission_reserve = 2;
-    // Resolved candidates (matured, orphaned, rejected, not sent) leave the
-    // hot ledger after this hold time in their state.
+    // Resolved candidates (matured, orphaned, rejected, not sent) normally
+    // leave the hot ledger after this hold time in their state. The hold is
+    // soft: when the hot ledger reaches its soft limit, eligible terminal
+    // candidates are archived immediately (still through the durable archive
+    // transaction) before mining is paused for capacity.
     std::uint64_t archive_hold_ms = 60000;
     // Never-attempted candidates whose height is this many blocks behind the
     // authoritative chain are archived as abandoned_stale.
@@ -439,6 +442,7 @@ struct BlockLifecycleCurrentMetrics {
     std::uint64_t orphaned = 0;
     std::uint64_t total_candidates = 0;
     std::uint64_t pending_reconciliation = 0;
+    std::uint64_t unresolved_reconciliation_failures = 0;
     std::uint64_t pending_submissions = 0;
     std::uint64_t unknown_outcomes = 0;
     std::uint64_t reconciliation_work = 0;
@@ -766,6 +770,7 @@ private:
     void add_evidence(ManagedCandidate& record, const ChainTransitionEvidence& evidence);
     void note_log(const std::string& event, const std::string& fields) const;
     void refresh_saturation();
+    bool has_reclaimable_terminal_candidate(std::uint64_t now_ms) const;
     void latch_storage_saturation(const std::string& reason, std::uint64_t now_ms);
     // Durable write plumbing.
     bool persistence_configured() const noexcept { return persistence_.configured(); }
@@ -785,7 +790,8 @@ private:
     std::size_t hot_soft_limit() const noexcept;
     void run_retention(std::uint64_t now_ms);
     const char* archive_reason_for(const ManagedCandidate& record,
-                                   std::uint64_t now_ms) const;
+                                   std::uint64_t now_ms,
+                                   bool allow_early = false) const;
     void complete_archive(std::uint64_t key, const std::string& reason,
                           std::uint64_t now_ms,
                           const std::vector<std::uint64_t>& pruned_sequences = {});
@@ -842,6 +848,7 @@ private:
     std::deque<Hash32> archived_identity_order_;
     std::map<Hash32, std::uint64_t> archived_identities_;
     bool restored_ = false;
+    std::uint64_t retention_retry_after_ms_ = 0;
     bool saturation_latch_pending_ = false;
     std::string saturation_latch_reason_;
     bool saturation_latch_in_flight_ = false;

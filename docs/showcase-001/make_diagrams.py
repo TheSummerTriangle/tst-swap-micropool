@@ -27,7 +27,7 @@ BLUE, PEACH, TEAL = "#89b4fa", "#fab387", "#94e2d5"
 FONT = "Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'DejaVu Sans', sans-serif"
 LICENSE = "<!-- SPDX-License-Identifier: GPL-3.0-or-later. Original artwork. Palette: Catppuccin Mocha. -->"
 
-# Source: docs/PERFORMANCE.md, "0.1.0 Early Access measured comparison".
+# Source: docs/PERFORMANCE.md, "0.1.0-early-access measured comparison".
 # (label, unit note, original value, new value, original text, new text, verdict, verdict colour)
 ROWS = [
     ("Share round-trip time", "mean, lower is better", 13.397, 0.441,

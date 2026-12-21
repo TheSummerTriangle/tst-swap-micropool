@@ -5,7 +5,7 @@ Start with the guides below. Everything after them is reference material for
 operators, contributors and anyone checking the evidence. Back to the
 [project README](../README.md).
 
-> **Early Access preview.** TST Swap MicroPool 0.1.0 is an unsigned preview and
+> **Early Access preview.** TST Swap MicroPool 0.1.0-early-access is an unsigned preview and
 > not yet production-ready. Windows qualification, long-duration endurance,
 > restart and power-loss testing are still open. Mainnet is an explicit opt-in
 > mode with mandatory durable persistence and daemon network identity
@@ -16,7 +16,7 @@ operators, contributors and anyone checking the evidence. Back to the
 
 | Guide | What it covers |
 |---|---|
-| [Distribution](DISTRIBUTION.md) | 0.1.0 Early Access packages, native Windows portability, determinism, verification and remaining blockers |
+| [Distribution](DISTRIBUTION.md) | 0.1.0-early-access Early Access packages, native Windows portability, determinism, verification and remaining blockers |
 | [Installation](INSTALLATION.md) | Verify, extract, update and remove a package |
 | [Quick start](QUICK-START.md) | From an extracted package to mock or mainnet operation |
 | [Release notes 0.1.0](RELEASE-NOTES-0.1.0.md) | Early Access highlights, download links, measured comparison and explicit limitations |
@@ -66,10 +66,9 @@ operators, contributors and anyone checking the evidence. Back to the
 | [Provenance](PROVENANCE.md) | Imported inventory, hashes and bootstrap archive notes |
 | [Upstream](UPSTREAM.md) | Audited Swap and TST revisions and protocol observations |
 | [License audit](LICENSE-AUDIT.md) | Per-file licensing findings and admission decisions |
+| [Receipts directory](receipts/) | Qualification receipts for each milestone and revision |
+| [Historical manifest notes](receipts/HISTORICAL-MANIFEST-NOTES.md) | Why two retained historical manifests name older file hashes |
 | [Preview directory](previews/mp009/) | Raw ANSI and ASCII console preview files |
-
-Qualification receipts are retained in the private development repository; the
-public guides summarize their results.
 
 ## Contributor working notes
 

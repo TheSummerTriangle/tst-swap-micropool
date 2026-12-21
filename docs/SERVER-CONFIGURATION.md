@@ -313,7 +313,7 @@ Limitations:
 | `--nonce-first-sequence N` | `nonce_first_sequence` | `1` | `>= 1`; first sequence of the newly reserved epoch |
 | `--volatile-mock-submission` | `volatile_mock_submission` | `false` | Required for `--mock-submit-blocks` without persistence (no restart-safe nonce or at-most-once guarantee); contradicts `--persistence-enabled` |
 | `--candidate-admission-reserve N` | `candidate_admission_reserve` | `2` | Hot-ledger headroom: mining pauses at `N_hot - reserve` so a found block can always be admitted; `< max-block-candidates` |
-| `--archive-hold-ms N` | `archive_hold_ms` | `60000` | Hold before a terminal candidate (matured/orphaned/rejected/not_sent) is archived |
+| `--archive-hold-ms N` | `archive_hold_ms` | `60000` | Normal hold before a terminal candidate (matured/orphaned/rejected/not_sent) is archived; terminal candidates are archived earlier through the same durable transaction when the hot ledger reaches its soft limit |
 | `--stale-candidate-depth N` | `stale_candidate_depth` | `16` | A never-attempted candidate is archived as `abandoned_stale` once `tip - height > N` |
 | `--max-archived-summaries N` | `max_archived_summaries` | `64` | In-memory archived summaries kept for reconciliation (`<= 4096`); durable history is separate |
 | `--archived-reconcile-interval-ms N` | `archived_reconcile_interval_ms` | `5000` | Archived re-reconciliation interval (10..3600000) |
@@ -345,7 +345,16 @@ soft-limit reasons (`durable_candidate_capacity_reserve`,
 `durable_evidence_capacity_reserve`, `database_page_capacity_reserve`) or
 persistence backpressure. It clears (`mining_resumed`) when the condition
 clears, except after a persistence failure, which stays latched for the
-lifetime of the process.
+lifetime of the process. Already-resolved terminal candidates are archived
+through the durable retention transaction when the hot ledger reaches its soft
+limit, but pending archival is not treated as reclaimed capacity: mining pauses
+at the soft limit to preserve admission headroom until the durable archive
+commit actually frees a hot slot. On resumption the server immediately issues
+and broadcasts the current validated template job to subscribed workers rather
+than waiting for another template publication; the resume log includes
+`previous_reason`, `paused_ms` and `job_broadcasts`. Retention scheduling under
+persistence backpressure uses a bounded retry instead of an immediate owner
+loop.
 
 ## MP-006-R4 migration and retired-capacity validation
 

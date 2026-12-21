@@ -1,22 +1,26 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# TST Swap MicroPool 0.1.0 — Early Access
+# TST Swap MicroPool 0.1.0-early-access — Early Access
 
 TST Swap MicroPool is a self-hosted, native, lightweight personal solo-mining
-pool for Swap (XWP), designed to pair with TST Swap Miner. This **0.1.0 Early
-Access** release is an unsigned preview: not production-ready, not release-signed
-and accompanied by the open qualification gates recorded in
+pool for Swap (XWP), designed to pair with TST Swap Miner. This
+**0.1.0-early-access** release is an unsigned preview: not production-ready, not
+release-signed and accompanied by the open qualification gates recorded in
 [RELEASE-GATES.md](RELEASE-GATES.md).
 
 ## Downloads
 
-Release page: <https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access>
+**Early Access — Coming Soon**
 
-- **Linux x86_64:** [`tst-swap-micropool-linux-x86_64.tar.zst`](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-linux-x86_64.tar.zst)
-- **Windows x64:** [`tst-swap-micropool-win64.zip`](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-win64.zip)
-- **Corresponding source:** [`tst-swap-micropool-corresponding-source.tar.zst`](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-corresponding-source.tar.zst)
-- **Checksums and manifests:** [`SHA256SUMS`](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/SHA256SUMS),
-  [`corresponding-source.manifest.json`](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/corresponding-source.manifest.json),
-  [`build-receipt.json`](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/build-receipt.json)
+Releases page: <https://github.com/TheSummerTriangle/tst-swap-micropool/releases>
+
+- **Linux x86_64:** `tst-swap-micropool-linux-x86_64.tar.zst`
+- **Windows x64:** `tst-swap-micropool-win64.zip`
+- **Corresponding source:** `tst-swap-micropool-corresponding-source.tar.zst`
+- **Checksums and manifests:** `SHA256SUMS`,
+  `corresponding-source.manifest.json`, `build-receipt.json`
+
+Packages, checksums and provenance will appear on the Releases page when the
+Early Access release is published.
 
 Both platform packages are built from the same verified source revision. Each
 package contains its own `manifest.json`, `SHA256SUMS`, operator documentation,
@@ -60,8 +64,8 @@ same Windows RTX 3080 12 GB miner, GPU, driver and loopback mainnet daemon
 `g/s` is completed Cuckaroo29s graphs per second. This is a single five-minute
 observation, **not a benchmark campaign, endurance run or production
 qualification**. Block discovery is probabilistic; the new pool used more CPU
-and substantially less resident memory in this window. Source: retained MP-010B
-comparison; summarized in [PERFORMANCE.md](PERFORMANCE.md).
+and substantially less resident memory in this window.
+Source: `docs/receipts/mp-010b/comparison.md`.
 
 ## Platform support and remaining limitations
 

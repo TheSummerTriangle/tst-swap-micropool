@@ -95,6 +95,18 @@ std::optional<std::uint64_t> read_optional_u64(yyjson_val* object, const char* k
     return yyjson_get_uint(value);
 }
 
+void write_stale_reasons(std::ostringstream& out, const StaleReasonTelemetry& r) {
+    out << "{\"expired\":" << r.expired
+        << ",\"superseded_same_height\":" << r.superseded_same_height
+        << ",\"height_advanced\":" << r.height_advanced
+        << ",\"reorg\":" << r.reorg
+        << ",\"replay_saturated\":" << r.replay_saturated
+        << ",\"session_closed\":" << r.session_closed
+        << ",\"mining_paused\":" << r.mining_paused
+        << ",\"settlement_failed\":" << r.settlement_failed
+        << ",\"mismatched\":" << r.mismatched << '}';
+}
+
 void write_block_record(std::ostringstream& out, const BlockTelemetryRecord& record) {
     out << "{\"admission_sequence\":" << record.admission_sequence
         << ",\"block_hash\":" << quote(record.block_hash)
@@ -189,6 +201,19 @@ struct JsonReader {
         }
         return value;
     }
+    void stale_reasons(yyjson_val* parent, StaleReasonTelemetry& out) {
+        auto* object = this->object(parent, "stale_reasons", false);
+        if (!object) return;
+        out.expired = u64(object, "expired", out.expired);
+        out.superseded_same_height = u64(object, "superseded_same_height", out.superseded_same_height);
+        out.height_advanced = u64(object, "height_advanced", out.height_advanced);
+        out.reorg = u64(object, "reorg", out.reorg);
+        out.replay_saturated = u64(object, "replay_saturated", out.replay_saturated);
+        out.session_closed = u64(object, "session_closed", out.session_closed);
+        out.mining_paused = u64(object, "mining_paused", out.mining_paused);
+        out.settlement_failed = u64(object, "settlement_failed", out.settlement_failed);
+        out.mismatched = u64(object, "mismatched", out.mismatched);
+    }
 };
 
 } // namespace
@@ -211,6 +236,17 @@ std::string format_pool_telemetry_json(const PoolTelemetrySnapshot& s) {
         << ",\"template_source\":" << quote(s.template_source)
         << ",\"uptime_ms\":" << s.uptime_ms
         << ",\"graphrate\":{\"estimated_average\":" << real_text(s.estimated_graphrate_average)
+        << ",\"credited_average\":" << real_text(s.credited_graphrate_average)
+        << ",\"rolling_average\":";
+    if (s.rolling_graphrate_average && std::isfinite(*s.rolling_graphrate_average))
+        out << real_text(*s.rolling_graphrate_average);
+    else
+        out << "null";
+    out << ",\"rolling_window_ms\":" << s.graphrate_rolling_window_ms
+        << ",\"elapsed_ms\":" << s.graphrate_elapsed_ms
+        << ",\"units\":" << quote(s.graphrate_units)
+        << ",\"cycle_yield_denominator\":"
+        << s.graphrate_cycle_yield_denominator
         << ",\"source\":" << quote(s.graphrate_source)
         << ",\"basis\":" << quote(s.graphrate_basis) << "}";
     out << ",\"process\":{\"cpu_percent\":";
@@ -258,6 +294,15 @@ std::string format_pool_telemetry_json(const PoolTelemetrySnapshot& s) {
         << ",\"template_expired\":" << s.pool.template_expired
         << ",\"authoritative_tip_changes\":" << s.pool.authoritative_tip_changes
         << ",\"accepted_work_total\":" << real_text(s.pool.accepted_work_total)
+        << ",\"stale_reasons\":";
+    write_stale_reasons(out, s.pool.stale_reasons);
+    out << ",\"mining_paused\":" << (s.pool.mining_paused ? "true" : "false")
+        << ",\"mining_pause_reason\":" << quote(s.pool.mining_pause_reason)
+        << ",\"mining_pause_events\":" << s.pool.mining_pause_events
+        << ",\"mining_resume_events\":" << s.pool.mining_resume_events
+        << ",\"mining_paused_total_ms\":" << s.pool.mining_paused_total_ms
+        << ",\"current_pause_ms\":" << s.pool.current_pause_ms
+        << ",\"resume_job_broadcasts\":" << s.pool.resume_job_broadcasts
         << ",\"share_latency_samples\":" << s.pool.share_latency_samples
         << ",\"share_latency_last_ns\":" << s.pool.share_latency_last_ns
         << ",\"share_latency_avg_ns\":" << s.pool.share_latency_avg_ns
@@ -280,8 +325,13 @@ std::string format_pool_telemetry_json(const PoolTelemetrySnapshot& s) {
             << ",\"duplicate_submissions\":" << w.duplicate_submissions
             << ",\"mismatched_submissions\":" << w.mismatched_submissions
             << ",\"accepted_work\":" << real_text(w.accepted_work)
+            << ",\"credited_graphrate_average\":"
+            << real_text(w.credited_graphrate_average)
             << ",\"estimated_graphrate_average\":"
-            << real_text(w.estimated_graphrate_average);
+            << real_text(w.estimated_graphrate_average)
+            << ",\"stale_reasons\":";
+        write_stale_reasons(out, w.stale_reasons);
+        out << "";
         write_optional_u64(out, "last_activity_age_ms", w.last_activity_age_ms);
         out << '}';
     }
@@ -301,8 +351,10 @@ std::string format_pool_telemetry_json(const PoolTelemetrySnapshot& s) {
         << ",\"duplicate_candidates\":" << s.blocks.duplicate_candidates
         << ",\"alternative_proofs\":" << s.blocks.alternative_proofs
         << ",\"eligibility_failures\":" << s.blocks.eligibility_failures
-        << ",\"reconciliation_errors\":" << s.blocks.reconciliation_errors
-        << ",\"total_candidates\":" << s.blocks.total_candidates
+        << ",\"reconciliation_errors\":" << s.blocks.reconciliation_errors;
+    write_optional_u64(out, "unresolved_reconciliation_failures",
+                       s.blocks.unresolved_reconciliation_failures);
+    out << ",\"total_candidates\":" << s.blocks.total_candidates
         << ",\"current_admitted\":" << s.blocks.current_admitted
         << ",\"current_submission_pending\":" << s.blocks.current_submission_pending
         << ",\"current_confirmed\":" << s.blocks.current_confirmed
@@ -450,12 +502,14 @@ bool parse_pool_telemetry_json(std::string_view json,
     }
     PoolTelemetrySnapshot parsed;
     const auto version = r.u64(root, "schema_version", 0);
-    if (version != kPoolTelemetrySchemaVersion) {
+    if (version != kPoolTelemetrySchemaVersion &&
+        version != kPoolTelemetryLegacySchemaVersion) {
         yyjson_doc_free(doc);
         error = "unsupported pool telemetry schema version";
         return false;
     }
-    parsed.schema_version = version;
+    const bool legacy_v1 = version == kPoolTelemetryLegacySchemaVersion;
+    parsed.schema_version = kPoolTelemetrySchemaVersion;
     parsed.source = r.text(root, "source", "pool");
     parsed.generated_unix_ms = r.u64(root, "generated_unix_ms");
     parsed.snapshot_interval_ms = r.u64(root, "snapshot_interval_ms", 0);
@@ -473,9 +527,47 @@ bool parse_pool_telemetry_json(std::string_view json,
     parsed.uptime_ms = r.u64(root, "uptime_ms");
 
     if (auto* graph = r.object(root, "graphrate", false)) {
-        parsed.estimated_graphrate_average = r.real(graph, "estimated_average");
-        parsed.graphrate_source = r.text(graph, "source", parsed.graphrate_source);
-        parsed.graphrate_basis = r.text(graph, "basis", parsed.graphrate_basis);
+        if (legacy_v1) {
+            const double legacy_rate = r.real(graph, "estimated_average");
+            const double legacy_cycles = static_cast<double>(
+                swap_cuckaroo29s_expected_cycle_yield_denominator);
+            parsed.estimated_graphrate_average =
+                std::isfinite(legacy_rate) ? legacy_rate * legacy_cycles : 0.0;
+            parsed.credited_graphrate_average =
+                parsed.estimated_graphrate_average;
+            parsed.graphrate_source = r.text(graph, "source", parsed.graphrate_source);
+            parsed.graphrate_units = "graphs_per_second";
+            parsed.graphrate_cycle_yield_denominator =
+                swap_cuckaroo29s_expected_cycle_yield_denominator;
+            parsed.graphrate_basis =
+                "legacy schema v1 converted: 32 * (accepted share difficulty / process uptime)";
+        } else {
+            parsed.estimated_graphrate_average = r.real(graph, "estimated_average");
+            parsed.credited_graphrate_average =
+                r.real(graph, "credited_average", parsed.estimated_graphrate_average);
+            parsed.rolling_graphrate_average =
+                read_optional_real(graph, "rolling_average", r.ok, error);
+            parsed.graphrate_rolling_window_ms =
+                r.u64(graph, "rolling_window_ms", swap_graphrate_rolling_window_ms);
+            const std::uint64_t elapsed_ms = r.u64(graph, "elapsed_ms", 0);
+            // Read old schema-v2 active_ms only as a fallback so snapshots
+            // written by MP-BETA-002R1 remain parseable after the R3 change.
+            parsed.graphrate_elapsed_ms =
+                elapsed_ms > 0 ? elapsed_ms : r.u64(graph, "active_ms", 0);
+            parsed.graphrate_units =
+                r.text(graph, "units", parsed.graphrate_units);
+            parsed.graphrate_cycle_yield_denominator =
+                r.u64(graph, "cycle_yield_denominator",
+                      swap_cuckaroo29s_expected_cycle_yield_denominator);
+            if (parsed.graphrate_units != "graphs_per_second")
+                r.fail("graphrate units must be graphs_per_second");
+            if (parsed.graphrate_cycle_yield_denominator == 0 ||
+                parsed.graphrate_cycle_yield_denominator !=
+                    swap_cuckaroo29s_expected_cycle_yield_denominator)
+                r.fail("unsupported graphrate cycle_yield_denominator");
+            parsed.graphrate_source = r.text(graph, "source", parsed.graphrate_source);
+            parsed.graphrate_basis = r.text(graph, "basis", parsed.graphrate_basis);
+        }
     }
 
     if (auto* process = r.object(root, "process", false)) {
@@ -532,6 +624,14 @@ bool parse_pool_telemetry_json(std::string_view json,
         p.template_expired = r.u64(pool, "template_expired");
         p.authoritative_tip_changes = r.u64(pool, "authoritative_tip_changes");
         p.accepted_work_total = r.real(pool, "accepted_work_total");
+        r.stale_reasons(pool, p.stale_reasons);
+        p.mining_paused = r.boolean(pool, "mining_paused", false);
+        p.mining_pause_reason = r.text(pool, "mining_pause_reason");
+        p.mining_pause_events = r.u64(pool, "mining_pause_events");
+        p.mining_resume_events = r.u64(pool, "mining_resume_events");
+        p.mining_paused_total_ms = r.u64(pool, "mining_paused_total_ms");
+        p.current_pause_ms = r.u64(pool, "current_pause_ms");
+        p.resume_job_broadcasts = r.u64(pool, "resume_job_broadcasts");
         p.share_latency_samples = r.u64(pool, "share_latency_samples");
         p.share_latency_last_ns = r.u64(pool, "share_latency_last_ns");
         p.share_latency_avg_ns = r.u64(pool, "share_latency_avg_ns");
@@ -563,8 +663,24 @@ bool parse_pool_telemetry_json(std::string_view json,
                 w.stale_shares = r.u64(item, "stale_shares");
                 w.duplicate_submissions = r.u64(item, "duplicate_submissions");
                 w.mismatched_submissions = r.u64(item, "mismatched_submissions");
-                w.accepted_work = r.real(item, "accepted_work");
-                w.estimated_graphrate_average = r.real(item, "estimated_graphrate_average");
+                if (legacy_v1) {
+                    const double raw =
+                        r.real(item, "estimated_graphrate_average");
+                    const double cycles = static_cast<double>(
+                        swap_cuckaroo29s_expected_cycle_yield_denominator);
+                    w.accepted_work = r.real(item, "accepted_work");
+                    w.estimated_graphrate_average =
+                        std::isfinite(raw) ? raw * cycles : 0.0;
+                    w.credited_graphrate_average = w.estimated_graphrate_average;
+                } else {
+                    w.accepted_work = r.real(item, "accepted_work");
+                    w.estimated_graphrate_average =
+                        r.real(item, "estimated_graphrate_average");
+                    w.credited_graphrate_average =
+                        r.real(item, "credited_graphrate_average",
+                               w.estimated_graphrate_average);
+                    r.stale_reasons(item, w.stale_reasons);
+                }
                 w.last_activity_age_ms =
                     read_optional_u64(item, "last_activity_age_ms", r.ok, error);
                 parsed.workers.push_back(std::move(w));
@@ -589,6 +705,8 @@ bool parse_pool_telemetry_json(std::string_view json,
         b.alternative_proofs = r.u64(blocks, "alternative_proofs");
         b.eligibility_failures = r.u64(blocks, "eligibility_failures");
         b.reconciliation_errors = r.u64(blocks, "reconciliation_errors");
+        b.unresolved_reconciliation_failures = read_optional_u64(
+            blocks, "unresolved_reconciliation_failures", r.ok, error);
         b.total_candidates = r.u64(blocks, "total_candidates");
         b.current_admitted = r.u64(blocks, "current_admitted");
         b.current_submission_pending = r.u64(blocks, "current_submission_pending");

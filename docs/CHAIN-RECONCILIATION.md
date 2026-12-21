@@ -65,6 +65,21 @@ Reconciliation continues for rejected and definitely-not-sent candidates (they
 may later be proven canonical externally) as well as accepted/unknown/confirmed/
 matured/orphaned candidates. It never authorizes another submission attempt.
 
+Cumulative `reconciliation_errors` and `reconciliation_timeouts` are event
+history and never decrease. Live operator warnings use the derived
+`current_gauges.unresolved_reconciliation_failures` count of records the
+scheduler will retry whose last observation is `inconclusive_contradictory` or
+`inconclusive_timeout`: eligible hot candidates (excluding archive-in-flight
+records) plus archived records with a submission intention inside
+`archived_reconcile_window_blocks`. A coherent observation or an archived
+record aging out of the retry window clears its contribution. Server telemetry
+schema v2 carries this gauge as optional additive
+`blocks.unresolved_reconciliation_failures`; explicit `0` distinguishes a
+recovered daemon from a legacy snapshot that omits the field. The console uses
+the gauge when present and falls back to cumulative `reconciliation_errors` only
+for legacy snapshots, so historical incident counters do not pin a red warning
+after recovery.
+
 ## Transitions, evidence and maturity rollback
 
 - `accepted`/`unknown_outcome` + coherent canonical evidence -> `confirmed`;

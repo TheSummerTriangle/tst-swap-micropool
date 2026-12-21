@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Quick start
 
-From an extracted 0.1.0 Early Access Linux x86_64 or Windows x64 package to a running pool. See
+From an extracted 0.1.0-early-access Linux x86_64 or Windows x64 package to a running pool. See
 [INSTALLATION.md](INSTALLATION.md) if you have not extracted and verified the
 package yet.
 
@@ -27,28 +27,37 @@ Choose:
 The wizard writes schema-v1 JSON only and starts nothing. It never asks for a
 private key or seed and redacts the public address on the review screen.
 
-## 2. Start the headless server
+## 2. Start the integrated session
+
+```sh
+./tst-swap-micropool launch --config micropool-config.json
+```
+
+The launcher starts the headless server as an owned child, appends its raw
+stdout/stderr to the configured diagnostic log and shows the native Mocha
+console in the same terminal. Closing the terminal stops the owned server
+gracefully. No tmux, detached service or second terminal is used.
+
+For a quick daemon-free mock smoke with the packaged fixtures:
+
+```sh
+./tst-swap-micropool launch --config micropool-config.json --once
+```
+
+The standalone headless server remains available:
 
 ```sh
 ./tst-swap-micropool server --config micropool-config.json
 ```
 
-For a quick daemon-free mock smoke with the packaged fixtures:
+It prints one JSON `listening` line and keeps running until `SIGINT` or
+`SIGTERM` (on Windows, Ctrl+C or Ctrl+Break). Use your own service manager if
+you want it supervised outside the integrated launcher.
 
-```sh
-./tst-swap-micropool server --mock-mode --bind 127.0.0.1 --port 0 \
-  --fixture-dir fixtures --fixture-height 16276122 \
-  --telemetry-snapshot micropool-telemetry.json \
-  --telemetry-snapshot-interval-ms 1000
-```
+## 3. Open the read-only Mocha console separately
 
-The server prints one JSON `listening` line and keeps running until `SIGINT` or
-`SIGTERM` (on Windows, Ctrl+C or Ctrl+Break). It is a foreground headless
-service; use your own service manager if you want it supervised.
-
-## 3. Open the read-only Mocha console
-
-In another terminal:
+The integrated session already presents the console. A separate read-only
+monitor is still available against a running pool:
 
 ```sh
 ./tst-swap-micropool monitor --snapshot micropool-telemetry.json
@@ -62,8 +71,9 @@ Or print one summary/panel without entering the monitor:
 ```
 
 Keys: `H` overview, `S` shares/workers, `B` blocks, `N` daemon/network,
-`P` persistence, `?` help; `A`/`J`/`V`/`C` preferences; `Q` closes only the
-monitor. Quitting the monitor never stops the pool.
+`P` persistence, `?` help; `A`/`J`/`V`/`C` preferences. Integrated `launch`:
+`Q` or closing the terminal stops the owned pool gracefully. Standalone
+`monitor`: `Q` closes only the read-only monitor and never stops the pool.
 
 ## 4. Point TST Swap Miner at the pool
 

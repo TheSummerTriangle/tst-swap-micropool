@@ -14,7 +14,7 @@ columns, ASCII and Unicode).
 
 ```text
  ▀▀█▀▀ █▀▀▀  ▀▀█▀▀   TST Swap MicroPool
-   █   ▀▀▀▀█   █     version 0.1.0
+   █   ▀▀▀▀█   █     version 0.1.0-early-access
    ▀    ▀▀▀▀   ▀     Mocha console · MOCK
 
   State         Running

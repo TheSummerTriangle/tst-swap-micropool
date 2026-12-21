@@ -6,7 +6,7 @@ and nothing to configure system-wide. Your configuration and SQLite database
 paths are chosen by you.
 
 > [!NOTE]
-> **0.1.0 Early Access** packages are unsigned preview builds prepared from the
+> **0.1.0-early-access** packages are unsigned preview builds prepared from the
 > same verified source revision for Linux x86_64 and Windows x64. They are not
 > production-ready, and the open qualification gates remain as recorded in
 > [RELEASE-GATES.md](RELEASE-GATES.md). To build from source instead, see
@@ -14,8 +14,8 @@ paths are chosen by you.
 
 ## Download
 
-Release page:
-<https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access>
+Releases page:
+<https://github.com/TheSummerTriangle/tst-swap-micropool/releases>
 
 | Platform | Archive |
 |---|---|
@@ -79,13 +79,16 @@ executables beside themselves.
 
 ```sh
 ./tst-swap-micropool setup --config micropool-config.json
-./tst-swap-micropool server --config micropool-config.json
+./tst-swap-micropool launch --config micropool-config.json
 ```
 
 On Windows use the matching `.cmd` launchers
-(`tst-swap-micropool.cmd setup|server|monitor`).
+(`tst-swap-micropool.cmd setup|launch|server|monitor`). `launch` owns the
+server as a child and presents the native Mocha console in the same terminal;
+closing that terminal stops the pool gracefully. The standalone `server` and
+`monitor` commands remain available.
 
-Open the read-only monitor in another terminal using the snapshot path in the
+Open the read-only monitor separately using the snapshot path in the
 configuration:
 
 ```sh

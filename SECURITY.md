@@ -15,7 +15,7 @@ This is a best-effort volunteer project; there is no bug bounty or response SLA.
 
 ## Scope and safety
 
-TST Swap MicroPool is an unsigned 0.1.0 Early Access preview. Reports are most
+TST Swap MicroPool is an unsigned 0.1.0-early-access Early Access preview. Reports are most
 useful for consensus verification, share acceptance, block construction and
 submission, the daemon bridge, persistence and crash recovery, the console and
 setup wizard, and release packaging.

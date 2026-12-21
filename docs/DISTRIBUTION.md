@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# RELEASE-001 — 0.1.0 Early Access distribution and native Windows portability
+# RELEASE-001 — 0.1.0-early-access Early Access distribution and native Windows portability
 
-Status: **0.1.0 Early Access draft release prepared for owner review; not
+Status: **0.1.0-early-access Early Access draft release prepared for owner review; not
 published.** Linux x86_64 and native Windows x64 packages are built from the
 same verified source revision, with a corresponding-source archive, manifests
 and SHA-256 checksums. The packages are unsigned, and full MP-007B W-1..W-3
@@ -13,7 +13,7 @@ describes the distribution contract and does not itself authorize publication.
 
 Names follow the TST Swap Miner convention:
 
-| Artifact | Platform | Status in 0.1.0 Early Access |
+| Artifact | Platform | Status in 0.1.0-early-access |
 |---|---|---|
 | `tst-swap-micropool-linux-x86_64.tar.zst` | Linux x86_64 | Built from the release source revision, integrity-verified and smoke-tested |
 | `tst-swap-micropool-win64.zip` | Windows x64 | Built natively with MSVC x64 from the same release source revision, smoke-tested, unsigned |
@@ -29,7 +29,7 @@ system-wide changes) and contains:
 - Mocha console and setup wizard: `mp-micropool-console` (`.exe` on Windows);
 - launchers: `tst-swap-micropool`, `tst-swap-micropool-server`,
   `tst-swap-micropool-console`, `tst-swap-micropool-setup` (`.cmd` wrappers on
-  Windows);
+  Windows, plus the `tst-swap-micropool-launch.ps1` helper used by `launch`);
 - retained mock fixtures under `fixtures/` for a daemon-free mock smoke;
 - operator documentation under `docs/` and a package `README-LINUX.md` or
   `README-WINDOWS.md`;
@@ -41,10 +41,13 @@ system-wide changes) and contains:
   target platform and qualification limitations;
 - `SHA256SUMS` covering `manifest.json` and every payload file.
 
-The unified launcher supports `setup`, `monitor`/`console`, `server`,
-`--help` and `--version`. Unknown arguments pass through to the headless server
-so existing server flags work unchanged. Direct `mp-micropool-*` executable
-names remain available and documented.
+The unified launcher supports `launch`, `setup`, `monitor`/`console`, `server`,
+`--help` and `--version`. `launch` is the canonical one-terminal experience: it
+owns the headless server as a child, routes raw server output to the diagnostic
+log and presents the native Mocha console in the same terminal. Unknown
+arguments pass through to the headless server so existing server flags work
+unchanged. Direct `mp-micropool-*` executable names remain available and
+documented.
 
 ## Build and verify
 
@@ -174,7 +177,7 @@ Remaining blockers (explicit, not waived):
    are intentionally not registered on Windows; Windows has its own native
    console and packaging checks.
 2. **Public release publishing, tag publication and signing remain HOLD
-   pending owner approval.** The 0.1.0 Early Access artifacts are unsigned and
+   pending owner approval.** The 0.1.0-early-access artifacts are unsigned and
    prepared as a draft release; no release signing key exists. The draft may be
    published only after owner approval.
 3. **MP-011 remains OPEN/NOT RUN.** Seven-day endurance, restart/reorg/failure
@@ -188,7 +191,7 @@ disturbance was involved; the Windows runner was GitHub-hosted
 
 ## Gates and release boundary
 
-RELEASE-001 prepares the **0.1.0 Early Access draft release** and preserves the
+RELEASE-001 prepares the **0.1.0-early-access Early Access draft release** and preserves the
 MP-010D Windows portability and MP-010C Linux packaging slices. It does **not
 close**:
 

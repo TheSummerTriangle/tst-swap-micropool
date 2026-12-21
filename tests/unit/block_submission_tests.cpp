@@ -3,6 +3,7 @@
 #include "test_support.hpp"
 #include "server_test_support.hpp"
 #include "alternative_proof_fixture.hpp"
+#include "persistence_capture_rig.hpp"
 #include "tst/micropool/block_lifecycle.hpp"
 #include "tst/micropool/block_submission.hpp"
 #include "tst/micropool/candidate_admission.hpp"
@@ -137,6 +138,23 @@ SubmissionRpcResult rejected_result(const SubmissionRpcCommand& command,
     result.error = RpcError::rpc_error;
     result.rpc_error_code = code;
     result.submission_outcome = SubmissionTransportOutcome::rejected;
+    return result;
+}
+
+SubmissionRpcResult failed_status_result(const SubmissionRpcCommand& command,
+                                          RpcError error) {
+    SubmissionRpcResult result;
+    result.session_id = command.session_id;
+    result.controller_lifetime = command.controller_lifetime;
+    result.generation = command.generation;
+    result.candidate_key = command.candidate_key;
+    result.stage = command.stage;
+    result.kind = command.kind;
+    result.candidate_hash = command.candidate_hash;
+    result.request_fully_sent = true;
+    result.response_received = false;
+    result.error = error;
+    result.detail = "synthetic_status_failure";
     return result;
 }
 
@@ -858,6 +876,138 @@ void test_reconciliation_faults_and_contradictions(mp_test::Runner& test,
     MP_EQ(test, late_rig.controller->metrics().cumulative.submission_attempts, 1u);
 }
 
+void test_unresolved_reconciliation_gauge_and_archive_window(
+    mp_test::Runner& test, const FixtureData& fixture) {
+    {
+        SubmitSetup setup(fixture);
+        ControllerRig rig;
+        BlockLifecycleLimits limits;
+        limits.reconciliation_interval_ms = 30;
+        rig.init(*setup.registry, true, limits);
+        MP_CHECK(test, rig.controller->admit_candidate(
+            *setup.receipt, setup.built, setup.chain, 2000,
+            std::optional<Hash32>{setup.expected_hash}).status ==
+            CandidateLedgerStatus::admitted);
+        std::uint64_t now = 2000;
+        pump_once(rig, now, setup.chain);
+        MP_CHECK(test, rig.commands.size() == 1u &&
+                           rig.commands.front().kind == SubmissionRpcKind::submit_block);
+        rig.controller->on_result(accepted_result(rig.commands.front()), now + 1);
+        now += 2;
+        complete_reconciliation_to_canonical(
+            rig, now, setup.chain, setup.height, setup.expected_hash,
+            setup.height + 1, setup.expected_hash, false);
+        auto metrics = rig.controller->metrics();
+        MP_EQ(test, metrics.current.unresolved_reconciliation_failures, 0u);
+        MP_EQ(test, metrics.cumulative.reconciliation_errors, 0u);
+        MP_CHECK(test, rig.controller->snapshots()[0].state == BlockState::confirmed);
+
+        now += 100;
+        pump_until_command(rig, now, setup.chain, SubmissionRpcKind::get_info);
+        rig.controller->on_result(
+            failed_status_result(rig.commands.front(), RpcError::connect_refused), now);
+        metrics = rig.controller->metrics();
+        MP_EQ(test, metrics.cumulative.reconciliation_errors, 1u);
+        MP_EQ(test, metrics.current.unresolved_reconciliation_failures, 1u);
+        auto snaps = rig.controller->snapshots();
+        MP_CHECK(test, snaps[0].state == BlockState::confirmed);
+        MP_CHECK(test, snaps[0].last_observation ==
+                           ReconciliationObservation::inconclusive_contradictory);
+        auto lifecycle_json =
+            format_block_lifecycle_metrics(rig.controller->metrics());
+        MP_CHECK(test, lifecycle_json.find(
+            "\"current_gauges\":{\"pending_reconciliation\":1,"
+            "\"unresolved_reconciliation_failures\":1,") != std::string::npos);
+
+        now += 100;
+        pump_until_command(rig, now, setup.chain, SubmissionRpcKind::get_info);
+        rig.controller->on_result(
+            failed_status_result(rig.commands.front(), RpcError::timeout), now);
+        metrics = rig.controller->metrics();
+        MP_EQ(test, metrics.cumulative.reconciliation_errors, 1u);
+        MP_EQ(test, metrics.cumulative.reconciliation_timeouts, 1u);
+        MP_EQ(test, metrics.current.unresolved_reconciliation_failures, 1u);
+        MP_CHECK(test, rig.controller->snapshots()[0].last_observation ==
+                           ReconciliationObservation::inconclusive_timeout);
+
+        now += 100;
+        complete_reconciliation_to_canonical(
+            rig, now, setup.chain, setup.height, setup.expected_hash,
+            setup.height + 1, setup.expected_hash, false);
+        metrics = rig.controller->metrics();
+        MP_EQ(test, metrics.cumulative.reconciliation_errors, 1u);
+        MP_EQ(test, metrics.cumulative.reconciliation_timeouts, 1u);
+        MP_EQ(test, metrics.current.unresolved_reconciliation_failures, 0u);
+        snaps = rig.controller->snapshots();
+        MP_CHECK(test, snaps[0].state == BlockState::confirmed);
+        MP_CHECK(test, snaps[0].last_observation ==
+                           ReconciliationObservation::canonical);
+        lifecycle_json = format_block_lifecycle_metrics(metrics);
+        MP_CHECK(test, lifecycle_json.find(
+            "\"current_gauges\":{\"pending_reconciliation\":1,"
+            "\"unresolved_reconciliation_failures\":0,") != std::string::npos);
+        MP_EQ(test, metrics.cumulative.submission_attempts, 1u);
+    }
+    {
+        SubmitSetup setup(fixture);
+        ControllerRig rig;
+        BlockLifecycleLimits limits;
+        limits.max_candidates = 2;
+        limits.max_dedup_identities = 4;
+        limits.admission_reserve = 1;
+        limits.archive_hold_ms = 60000;
+        limits.archived_reconcile_interval_ms = 10;
+        limits.archived_reconcile_window_blocks = 2;
+        rig.init(*setup.registry, true, limits);
+        MP_CHECK(test, rig.controller->admit_candidate(
+            *setup.receipt, setup.built, setup.chain, 2000,
+            std::optional<Hash32>{setup.expected_hash}).status ==
+            CandidateLedgerStatus::admitted);
+        std::uint64_t now = 2000;
+        pump_once(rig, now, setup.chain);
+        MP_CHECK(test, rig.commands.size() == 1u &&
+                           rig.commands.front().kind == SubmissionRpcKind::submit_block);
+        rig.controller->on_result(accepted_result(rig.commands.front()), now + 1);
+        now += 2;
+        complete_reconciliation_to_canonical(
+            rig, now, setup.chain, setup.height, setup.expected_hash,
+            setup.height + swap_coinbase_unlock_window, setup.expected_hash, true);
+        pump_once(rig, now + 5, setup.chain);
+        MP_EQ(test, rig.controller->metrics().current.total_candidates, 0u);
+        MP_EQ(test, rig.controller->metrics().current.unresolved_reconciliation_failures, 0u);
+        MP_EQ(test, rig.controller->metrics().cumulative.candidates_archived, 1u);
+
+        FreshChainState near_chain = setup.chain;
+        near_chain.tip_height = setup.height + 2;
+        near_chain.top_hash = setup.expected_hash;
+        now += 15;
+        pump_until_command(rig, now, near_chain, SubmissionRpcKind::get_info);
+        rig.controller->on_result(
+            failed_status_result(rig.commands.front(), RpcError::connect_refused), now);
+        auto metrics = rig.controller->metrics();
+        MP_EQ(test, metrics.cumulative.reconciliation_errors, 1u);
+        MP_EQ(test, metrics.current.unresolved_reconciliation_failures, 1u);
+
+        FreshChainState far_chain = near_chain;
+        far_chain.tip_height = setup.height + 3;
+        now += 30;
+        pump_once(rig, now, far_chain);
+        MP_CHECK(test, rig.commands.empty());
+        metrics = rig.controller->metrics();
+        MP_EQ(test, metrics.cumulative.reconciliation_errors, 1u);
+        MP_EQ(test, metrics.current.unresolved_reconciliation_failures, 0u);
+
+        now += 30;
+        complete_reconciliation_to_canonical(
+            rig, now, near_chain, setup.height, setup.expected_hash,
+            setup.height + 1, setup.expected_hash, false);
+        metrics = rig.controller->metrics();
+        MP_EQ(test, metrics.cumulative.reconciliation_errors, 1u);
+        MP_EQ(test, metrics.current.unresolved_reconciliation_failures, 0u);
+        MP_EQ(test, rig.controller->metrics().cumulative.submission_attempts, 1u);
+    }
+}
+
 void test_capacity_saturation_shutdown_and_reconciliation_repeat(mp_test::Runner& test,
                                                                  const FixtureData& fixture) {
     {
@@ -1279,6 +1429,220 @@ void test_candidate_capacity_and_cross_template_mismatch(
                            built1.value.block_hash);
         MP_EQ(test, rig.controller->metrics().cumulative.submission_attempts, 1u);
     }
+}
+
+void test_pressure_retention_archives_terminal_before_hold(
+    mp_test::Runner& test, const FixtureData& fixture) {
+    // MP-BETA-002: a terminal candidate becomes eligible for durable archival
+    // under hot-ledger pressure instead of pausing mining for archive_hold_ms.
+    {
+        SubmitSetup setup(fixture);
+        ControllerRig rig;
+        BlockLifecycleLimits limits;
+        limits.max_candidates = 2;
+        limits.max_dedup_identities = 4;
+        limits.admission_reserve = 1; // soft limit 1
+        limits.archive_hold_ms = 60000;
+        rig.init(*setup.registry, true, limits);
+        const auto admitted = rig.controller->admit_candidate(
+            *setup.receipt, setup.built, setup.chain, 2000,
+            std::optional<Hash32>{setup.expected_hash});
+        MP_CHECK(test, admitted.status == CandidateLedgerStatus::admitted);
+        std::uint64_t now = 2000;
+        pump_once(rig, now, setup.chain);
+        MP_EQ(test, rig.commands.size(), 1u);
+        rig.controller->on_result(accepted_result(rig.commands.front()), now + 1);
+        now += 2;
+        complete_reconciliation_to_canonical(
+            rig, now, setup.chain, setup.height, setup.expected_hash,
+            setup.height + swap_coinbase_unlock_window, setup.expected_hash, true);
+        auto snaps = rig.controller->snapshots();
+        MP_EQ(test, snaps.size(), 1u);
+        if (!snaps.empty()) MP_CHECK(test, snaps[0].state == BlockState::matured);
+        // The state is terminal but far inside the 60 s hold. A tick at hot
+        // pressure archives it through the normal retention path.
+        pump_once(rig, now + 5, setup.chain);
+        auto metrics = rig.controller->metrics();
+        MP_EQ(test, metrics.current.total_candidates, 0u);
+        MP_EQ(test, metrics.current.mining_paused, 0u);
+        MP_EQ(test, metrics.cumulative.candidates_archived, 1u);
+        MP_CHECK(test, rig.controller->snapshots().empty());
+    }
+    {
+        // Normal retention still honours archive_hold_ms when the hot ledger
+        // is below its soft limit.
+        SubmitSetup setup(fixture);
+        ControllerRig rig;
+        BlockLifecycleLimits limits;
+        limits.max_candidates = 4;
+        limits.max_dedup_identities = 4;
+        limits.admission_reserve = 2; // soft limit 2; one candidate is below it
+        limits.archive_hold_ms = 50;
+        rig.init(*setup.registry, true, limits);
+        MP_CHECK(test, rig.controller->admit_candidate(
+            *setup.receipt, setup.built, setup.chain, 2000,
+            std::optional<Hash32>{setup.expected_hash}).status ==
+            CandidateLedgerStatus::admitted);
+        std::uint64_t now = 2000;
+        pump_once(rig, now, setup.chain);
+        MP_EQ(test, rig.commands.size(), 1u);
+        rig.controller->on_result(accepted_result(rig.commands.front()), now + 1);
+        now += 2;
+        complete_reconciliation_to_canonical(
+            rig, now, setup.chain, setup.height, setup.expected_hash,
+            setup.height + swap_coinbase_unlock_window, setup.expected_hash, true);
+        const std::uint64_t matured_at = now;
+        // Below the soft limit, retain for the configured hold. The first tick
+        // is before the hold and before the next scheduled reconciliation.
+        pump_once(rig, matured_at + 10, setup.chain);
+        auto metrics = rig.controller->metrics();
+        MP_EQ(test, metrics.current.total_candidates, 1u);
+        MP_EQ(test, metrics.cumulative.candidates_archived, 0u);
+        MP_EQ(test, metrics.current.mining_paused, 0u);
+        // After the hold (still before the next reconciliation due time), the
+        // normal retention path archives it.
+        pump_once(rig, matured_at + 60, setup.chain);
+        metrics = rig.controller->metrics();
+        MP_EQ(test, metrics.current.total_candidates, 0u);
+        MP_EQ(test, metrics.cumulative.candidates_archived, 1u);
+    }
+}
+
+void test_async_retention_headroom_and_backpressure(
+    mp_test::Runner& test, const FixtureData& fixture) {
+    using PT = PersistenceCommandType;
+    SubmitSetup setup(fixture);
+    mp_persistence_rig::CapturedPersistence store;
+    store.capacity.tombstones_remaining = 100;
+    store.capacity.archived_remaining = 100;
+    std::vector<SubmissionRpcCommand> commands;
+    BlockLifecycleLimits limits;
+    limits.max_candidates = 2;
+    limits.max_dedup_identities = 4;
+    limits.admission_reserve = 1;
+    limits.archive_hold_ms = 60000;
+    limits.reconciliation_interval_ms = 50;
+    limits.eligibility_retry_ms = 10;
+    std::uint64_t clock = 2000;
+    std::unique_ptr<BlockSubmissionController> controller;
+    controller = std::make_unique<BlockSubmissionController>(
+        *setup.registry, limits, true,
+        [&](const SubmissionRpcCommand& command, std::string&) {
+            commands.push_back(command);
+            return true;
+        },
+        BlockLifecycleLogSink{}, 7, std::string{}, store.hooks(),
+        [&] { return clock; });
+    auto pump = [&](std::uint64_t now, bool allow = true) {
+        clock = now;
+        commands.clear();
+        controller->tick(now, setup.chain, allow);
+    };
+    auto commit = [&] { return store.commit_all(); };
+
+    MP_CHECK(test, controller->admit_candidate(
+        *setup.receipt, setup.built, setup.chain, 2000,
+        std::optional<Hash32>{setup.expected_hash}).status ==
+        CandidateLedgerStatus::admitted);
+    commit(); // durable admission
+    bool submitted = false;
+    std::uint64_t now = 2000;
+    for (int i = 0; i < 12 && !submitted; ++i) {
+        pump(now);
+        commit();
+        if (!commands.empty() &&
+            commands.front().kind == SubmissionRpcKind::submit_block) {
+            controller->on_result(accepted_result(commands.front()), now + 1);
+            commit();
+            submitted = true;
+        }
+        now += 1;
+    }
+    MP_CHECK(test, submitted);
+    MP_EQ(test, controller->metrics().cumulative.submission_attempts, 1u);
+
+    // Complete reconciliation to maturity with durable writes committed.
+    auto pump_until_command = [&](std::uint64_t& t, SubmissionRpcKind kind) {
+        for (int i = 0; i < 8; ++i) {
+            pump(t);
+            commit();
+            if (!commands.empty() && commands.front().kind == kind)
+                return commands.front();
+            ++t;
+        }
+        throw std::runtime_error("expected controller command not emitted");
+    };
+    ++now; // after accepted result time
+    auto cmd = pump_until_command(now, SubmissionRpcKind::get_info);
+    controller->on_result(
+        info_result(cmd, setup.height + swap_coinbase_unlock_window,
+                    setup.expected_hash), now);
+    commit();
+    ++now;
+    pump_until_command(now, SubmissionRpcKind::get_block_header_by_hash);
+    controller->on_result(
+        header_result(commands.front(), setup.height, setup.expected_hash,
+                      Hash32{}, 59, false), now);
+    commit();
+    ++now;
+    pump_until_command(now, SubmissionRpcKind::get_block_header_by_height);
+    controller->on_result(
+        header_result(commands.front(), setup.height, setup.expected_hash,
+                      Hash32{}, 59, false), now);
+    commit();
+    ++now;
+    pump_until_command(now, SubmissionRpcKind::get_info);
+    controller->on_result(
+        info_result(commands.front(), setup.height + swap_coinbase_unlock_window,
+                    setup.expected_hash), now);
+    commit();
+    const std::uint64_t matured_at = now;
+    {
+        const auto snaps = controller->snapshots();
+        MP_EQ(test, snaps.size(), 1u);
+        if (!snaps.empty()) MP_CHECK(test, snaps[0].state == BlockState::matured);
+    }
+    // At the soft limit, pause preserves admission headroom even though the
+    // terminal candidate is eligible for early archival.
+    MP_CHECK(test, controller->mining_paused());
+    MP_EQ_STRING(test, controller->pause_reason(), "hot_ledger_capacity");
+    MP_EQ(test, controller->metrics().current.total_candidates, 1u);
+
+    // Persistence backpressure: archive submission is refused. Retention must
+    // schedule a bounded retry, not spin at now.
+    store.accept = false;
+    pump(matured_at + 1);
+    const std::size_t refused_after_pressure = store.refused;
+    MP_CHECK(test, refused_after_pressure >= 1u);
+    MP_EQ(test, store.pending(PT::archive_candidate), 0u);
+    MP_CHECK(test, controller->mining_paused());
+    MP_EQ(test, controller->metrics().current.total_candidates, 1u);
+    const std::uint64_t delayed_wake =
+        controller->next_wake_ms(matured_at + 1);
+    MP_CHECK(test, delayed_wake > matured_at + 1);
+    MP_CHECK(test, delayed_wake <= matured_at + 1 + limits.eligibility_retry_ms);
+    // Ticks before the retry deadline do not re-attempt persistence.
+    pump(matured_at + 2);
+    pump(matured_at + 4);
+    MP_EQ(test, store.refused, refused_after_pressure);
+
+    // Backpressure clears. Retry submits the durable archive command, but the
+    // pending archive is still not reclaimed capacity until commit.
+    store.accept = true;
+    pump(delayed_wake);
+    MP_EQ(test, store.pending(PT::archive_candidate), 1u);
+    MP_CHECK(test, controller->mining_paused());
+    MP_EQ(test, controller->metrics().current.total_candidates, 1u);
+    // Repeated tick while archive is in flight does not resubmit it.
+    pump(delayed_wake);
+    MP_EQ(test, store.pending(PT::archive_candidate), 1u);
+    MP_EQ(test, store.count(PT::archive_candidate), 1u);
+    // Only the durable archive completion frees the slot and clears pause.
+    MP_CHECK(test, store.complete(PT::archive_candidate));
+    MP_EQ(test, controller->metrics().current.total_candidates, 0u);
+    MP_EQ(test, controller->metrics().cumulative.candidates_archived, 1u);
+    MP_CHECK(test, !controller->mining_paused());
+    MP_CHECK(test, controller->snapshots().empty());
 }
 
 void test_late_result_identity_and_idempotency(mp_test::Runner& test,
@@ -1729,11 +2093,14 @@ int main(int argc, char** argv) {
         test_submission_outcomes_and_duplicate_suppression(test, fixture);
         test_confirmation_maturity_and_reorganizations(test, fixture);
         test_reconciliation_faults_and_contradictions(test, fixture);
+        test_unresolved_reconciliation_gauge_and_archive_window(test, fixture);
         test_capacity_saturation_shutdown_and_reconciliation_repeat(test, fixture);
         test_fabricated_and_edge_eligibility_regressions(test, fixture);
         test_late_result_identity_and_idempotency(test, fixture);
         test_reconciliation_identity_coherence_and_deadlines(test, fixture);
         test_maturity_rollback_and_rejected_reconciliation(test, fixture);
+        test_pressure_retention_archives_terminal_before_hold(test, fixture);
+        test_async_retention_headroom_and_backpressure(test, fixture);
         test_candidate_capacity_and_cross_template_mismatch(test, fixture, fixture23);
         test_mock_chain_transitions(test, fixture);
         test_submitblock_contract_helpers(test);

@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "source": "pool",
   "generated_unix_ms": 1790000000000,
   "process_active": true,
@@ -13,9 +13,15 @@
   "template_source": "mock_rpc_bridge",
   "uptime_ms": 152400,
   "graphrate": {
-    "estimated_average": 1.284,
-    "source": "pool_verified_share_estimate",
-    "basis": "accepted share difficulties / process uptime"
+    "estimated_average": 41.091,
+    "credited_average": 41.091,
+    "rolling_average": null,
+    "rolling_window_ms": 60000,
+    "elapsed_ms": 152400,
+    "units": "graphs_per_second",
+    "cycle_yield_denominator": 32,
+    "source": "pool_settled_accepted_share_estimate",
+    "basis": "estimated effective: 32 * settled accepted share difficulty / elapsed time (includes pauses)"
   },
   "pool": {
     "uptime_ms": 152400,
@@ -50,6 +56,13 @@
     "template_expired": 0,
     "authoritative_tip_changes": 0,
     "accepted_work_total": 195.7,
+    "mining_paused": false,
+    "mining_pause_reason": "",
+    "mining_pause_events": 0,
+    "mining_resume_events": 0,
+    "mining_paused_total_ms": 0,
+    "current_pause_ms": 0,
+    "resume_job_broadcasts": 0,
     "share_latency_samples": 196,
     "share_latency_last_ns": 310000,
     "share_latency_avg_ns": 420000,
@@ -70,7 +83,8 @@
       "duplicate_submissions": 1,
       "mismatched_submissions": 0,
       "accepted_work": 111.8,
-      "estimated_graphrate_average": 0.734,
+      "credited_graphrate_average": 23.475,
+      "estimated_graphrate_average": 23.475,
       "last_activity_age_ms": 1200
     },
     {
@@ -86,7 +100,8 @@
       "duplicate_submissions": 0,
       "mismatched_submissions": 0,
       "accepted_work": 83.9,
-      "estimated_graphrate_average": 0.711,
+      "credited_graphrate_average": 22.753,
+      "estimated_graphrate_average": 22.753,
       "last_activity_age_ms": 4800
     }
   ],

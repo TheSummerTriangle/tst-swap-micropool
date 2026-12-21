@@ -422,7 +422,13 @@ PR #13). Full disposition: `receipts/mp-006-r3/AUDIT-FINDINGS-DISPOSITION.md`.
   intention/attempt/evidence; bulky blobs compacted); unresolved candidates
   are never archived; archived rows remain reconcilable within a configurable
   window (maturity is not finality); durable deduplication covers archived
-  identities. `receipts/mp-006-r3/RETENTION-ARCHITECTURE.md`.
+  identities. MP-BETA-002: adaptive pressure retention archives already-
+  resolved terminal candidates immediately through the same durable archive
+  transaction when the hot ledger reaches its soft limit instead of waiting for
+  `archive_hold_ms`; the configured hold remains in force below the soft limit.
+  Pending asynchronous archival does not count as reclaimed capacity: the hot
+  soft-limit pause remains in force to preserve admission reserve until the
+  durable archive commit completes. `receipts/mp-006-r3/RETENTION-ARCHITECTURE.md`.
 - **Hooks (R3-F).** Crash boundaries, fault injection, the partial-write seam
   and `CandidateForge` exist only in `tst_micropool_instrumented` /
   `mp-micropool-server-instrumented` (`MP_TEST_HOOKS`).

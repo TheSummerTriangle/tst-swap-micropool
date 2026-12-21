@@ -380,7 +380,9 @@ if(BUILD_TESTING)
     mp_enable_warnings(mp-block-submission-pipeline-tests)
     add_test(NAME mp-block-submission-pipeline COMMAND mp-block-submission-pipeline-tests
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/swap-mainnet-16276122.txt"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/swap-mainnet-16276122.block")
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/swap-mainnet-16276122.block"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/swap-mainnet-16276123.txt"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/swap-mainnet-16276123.block")
     set_tests_properties(mp-block-submission-pipeline PROPERTIES TIMEOUT 90)
 
     add_executable(mp-server-authority-deadline-tests tests/integration/server_authority_deadline_tests.cpp)
@@ -484,6 +486,13 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/mp009-wizard-config.json")
     set_tests_properties(mp-console PROPERTIES TIMEOUT 30)
 
+    add_executable(mp-graphrate-tests tests/unit/graphrate_tests.cpp)
+    target_include_directories(mp-graphrate-tests PRIVATE tests)
+    target_link_libraries(mp-graphrate-tests PRIVATE ${MP_TEST_LIB} tst_micropool_yyjson)
+    mp_enable_warnings(mp-graphrate-tests)
+    add_test(NAME mp-graphrate COMMAND mp-graphrate-tests)
+    set_tests_properties(mp-graphrate PROPERTIES TIMEOUT 15)
+
     find_package(Python3 COMPONENTS Interpreter)
     if(NOT WIN32 AND Python3_Interpreter_FOUND)
         add_test(NAME mp-consensus-differential
@@ -512,6 +521,15 @@ if(BUILD_TESTING)
                 $<TARGET_FILE:mp-micropool-console>
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
         set_tests_properties(mp-console-cli PROPERTIES TIMEOUT 45)
+
+        add_test(NAME mp-launch-cli
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_launch_cli.py
+                $<TARGET_FILE:mp-micropool-server>
+                $<TARGET_FILE:mp-micropool-console>
+                "${CMAKE_CURRENT_SOURCE_DIR}/packaging/linux/tst-swap-micropool"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+        set_tests_properties(mp-launch-cli PROPERTIES TIMEOUT 60)
 
         add_test(NAME mp-packaging-cli
             COMMAND ${Python3_EXECUTABLE}

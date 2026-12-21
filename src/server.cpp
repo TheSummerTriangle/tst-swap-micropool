@@ -6,6 +6,7 @@
 
 #include "tst/micropool/block_template.hpp"
 #include "tst/micropool/framing.hpp"
+#include "tst/micropool/graphrate.hpp"
 #include "tst/micropool/jobs.hpp"
 #include "tst/micropool/persistence.hpp"
 #include "tst/micropool/protocol.hpp"
@@ -609,6 +610,20 @@ std::string format_server_metrics(const ServerMetrics& m) {
         << ",\"accepted_shares\":" << m.accepted_shares
         << ",\"rejected_shares\":" << m.rejected_shares
         << ",\"stale_shares\":" << m.stale_shares
+        << ",\"stale_reasons\":{\"expired\":" << m.stale_reasons.expired
+        << ",\"superseded_same_height\":"
+        << m.stale_reasons.superseded_same_height
+        << ",\"height_advanced\":" << m.stale_reasons.height_advanced
+        << ",\"reorg\":" << m.stale_reasons.reorg
+        << ",\"replay_saturated\":" << m.stale_reasons.replay_saturated
+        << ",\"session_closed\":" << m.stale_reasons.session_closed
+        << ",\"mining_paused\":" << m.stale_reasons.mining_paused
+        << ",\"settlement_failed\":" << m.stale_reasons.settlement_failed
+        << ",\"mismatched\":" << m.stale_reasons.mismatched << '}'
+        << ",\"mining_pause_events\":" << m.mining_pause_events
+        << ",\"mining_resume_events\":" << m.mining_resume_events
+        << ",\"mining_paused_total_ms\":" << m.mining_paused_total_ms
+        << ",\"resume_job_broadcasts\":" << m.resume_job_broadcasts
         << ",\"timestamp_predecessor_credits\":"
         << m.timestamp_predecessor_credits
         << ",\"timestamp_predecessor_expirations\":"
@@ -761,6 +776,7 @@ struct Server::Impl {
         std::uint64_t duplicate = 0;
         std::uint64_t mismatched = 0;
         double accepted_work = 0.0;
+        StaleReasonTelemetry stale_reasons;
     };
 
     Impl(ServerConfig config, std::unique_ptr<TemplateSource> template_source,
@@ -834,6 +850,10 @@ struct Server::Impl {
     ServerMetrics metrics_;
     std::map<std::uint64_t, SessionTelemetryState> session_telemetry_;
     double accepted_work_total_ = 0.0;
+    RollingGraphrateEstimator graphrate_estimator_;
+    std::optional<double> last_rolling_graphrate_average_;
+    std::uint64_t pause_started_ms_ = 0;
+    std::string pause_reason_latched_;
     std::uint64_t next_telemetry_snapshot_ms_ = 0;
     bool telemetry_snapshot_failure_logged_ = false;
     std::array<std::uint64_t, kShareLatencySampleCapacity> share_latency_ns_{};
@@ -1498,6 +1518,15 @@ struct Server::Impl {
                     "\"count\":" + std::to_string(expired_predecessors));
             }
         }
+    }
+
+    void append_graphrate_sample(std::uint64_t now) {
+        last_rolling_graphrate_average_ =
+            graphrate_estimator_.observe(now, accepted_work_total_);
+    }
+
+    std::optional<double> rolling_graphrate_average() const {
+        return last_rolling_graphrate_average_;
     }
 
     std::shared_ptr<const Job> issue_job_for(Connection& connection, std::uint64_t now,
@@ -2422,16 +2451,50 @@ struct Server::Impl {
 
     void enforce_block_mining_pause() {
         if (!block_controller_) return;
+        const std::uint64_t now = clock_now_ms();
         const bool paused = block_controller_->mining_paused();
         if (!paused) {
-            if (mining_pause_enforced_)
-                log(LogLevel::info, "mining_resumed", "\"mock\":true");
-            mining_pause_enforced_ = false;
-            mining_pause_logged_ = false;
+            if (mining_pause_enforced_) {
+                const std::uint64_t paused_ms =
+                    now >= pause_started_ms_ ? now - pause_started_ms_ : 0;
+                metrics_.mining_paused_total_ms += paused_ms;
+                ++metrics_.mining_resume_events;
+                mining_pause_enforced_ = false;
+                mining_pause_logged_ = false;
+                std::size_t broadcasts = 0;
+                if (current_template_) {
+                    for (const auto& owned : connections_) {
+                        Connection& connection = *owned;
+                        if (!connection.session || !connection.work_subscribed ||
+                            connection.hard_close ||
+                            connection.state == ConnectionState::closing ||
+                            connection.state == ConnectionState::closed)
+                            continue;
+                        bool issued_new = false;
+                        (void)issue_job_for(connection, now, true, issued_new);
+                        if (issued_new) ++broadcasts;
+                    }
+                }
+                metrics_.resume_job_broadcasts += broadcasts;
+                log(LogLevel::info, "mining_resumed",
+                    "\"previous_reason\":" + json_quote(pause_reason_latched_) +
+                        ",\"paused_ms\":" + std::to_string(paused_ms) +
+                        ",\"job_broadcasts\":" + std::to_string(broadcasts));
+            } else {
+                mining_pause_logged_ = false;
+            }
             return;
         }
         if (mining_pause_enforced_) return;
         mining_pause_enforced_ = true;
+        pause_started_ms_ = now;
+        pause_reason_latched_ = block_controller_->pause_reason();
+        if (pause_reason_latched_.empty()) {
+            pause_reason_latched_ = block_controller_->persistence_failed()
+                                        ? std::string("persistence_critical_failure")
+                                        : std::string("mining_paused");
+        }
+        ++metrics_.mining_pause_events;
         if (registry_) {
             const auto retired = registry_->expire_all_active_jobs();
             metrics_.jobs_invalidated += retired;
@@ -2761,6 +2824,12 @@ struct Server::Impl {
             const auto it = session_telemetry_.find(connection.session->value);
             return it == session_telemetry_.end() ? nullptr : &it->second;
         };
+        auto bump_stale_reason =
+            [&](std::uint64_t StaleReasonTelemetry::*member) {
+                ++(metrics_.stale_reasons.*member);
+                if (auto* state = session_state())
+                    ++(state->stale_reasons.*member);
+            };
         if (disposition == SubmissionDisposition::duplicate) {
             ++metrics_.duplicate_submissions;
             if (auto* state = session_state()) ++state->duplicate;
@@ -2771,12 +2840,37 @@ struct Server::Impl {
         if (is_mismatch_or_unknown) {
             ++metrics_.mismatched_submissions;
             if (auto* state = session_state()) ++state->mismatched;
+            bump_stale_reason(&StaleReasonTelemetry::mismatched);
             respond_submit(connection, request.id, SubmitOutcome::stale);
             return true;
         }
         if (is_stale) {
             ++metrics_.stale_shares;
             if (auto* state = session_state()) ++state->stale;
+            switch (disposition) {
+            case SubmissionDisposition::stale_superseded_same_height:
+                bump_stale_reason(
+                    &StaleReasonTelemetry::superseded_same_height);
+                break;
+            case SubmissionDisposition::stale_height_advanced:
+                bump_stale_reason(&StaleReasonTelemetry::height_advanced);
+                break;
+            case SubmissionDisposition::stale_reorg:
+                bump_stale_reason(&StaleReasonTelemetry::reorg);
+                break;
+            case SubmissionDisposition::stale_expired:
+                bump_stale_reason(&StaleReasonTelemetry::expired);
+                break;
+            case SubmissionDisposition::stale_replay_saturated:
+                bump_stale_reason(&StaleReasonTelemetry::replay_saturated);
+                break;
+            case SubmissionDisposition::stale_session_closed:
+                bump_stale_reason(&StaleReasonTelemetry::session_closed);
+                break;
+            default:
+                bump_stale_reason(&StaleReasonTelemetry::mismatched);
+                break;
+            }
             construct_candidate_if_any(receipt, true);
             respond_submit(connection, request.id, SubmitOutcome::stale);
             if (disposition == SubmissionDisposition::stale_replay_saturated)
@@ -2788,12 +2882,14 @@ struct Server::Impl {
                 SubmissionDisposition::reserved_timestamp_predecessor) {
             ++metrics_.mismatched_submissions;
             if (auto* state = session_state()) ++state->mismatched;
+            bump_stale_reason(&StaleReasonTelemetry::mismatched);
             respond_submit(connection, request.id, SubmitOutcome::stale);
             return true;
         }
         if (block_controller_ && block_controller_->mining_paused()) {
             ++metrics_.stale_shares;
             if (auto* state = session_state()) ++state->stale;
+            bump_stale_reason(&StaleReasonTelemetry::mining_paused);
             construct_candidate_if_any(receipt, true);
             respond_submit(connection, request.id, SubmitOutcome::stale);
             return true;
@@ -2836,6 +2932,7 @@ struct Server::Impl {
         } else {
             ++metrics_.stale_shares;
             if (auto* state = session_state()) ++state->stale;
+            bump_stale_reason(&StaleReasonTelemetry::settlement_failed);
             respond_submit(connection, request.id, SubmitOutcome::stale);
         }
         if (receipt.network_candidate()) construct_candidate_if_any(receipt, false);
@@ -3306,10 +3403,22 @@ struct Server::Impl {
                        ? "live_isolated_bridge"
                        : (config_.mock_rpc_port != 0 ? "mock_rpc_bridge" : "fixture"));
         const std::uint64_t live_now = active ? now : clock_now_ms();
+        append_graphrate_sample(live_now);
         snapshot.uptime_ms = live_now >= start_ms_ ? live_now - start_ms_ : 0;
-        const double uptime_s = static_cast<double>(snapshot.uptime_ms) / 1000.0;
+        // Effective rate uses elapsed server time, so pauses and idle periods
+        // remain in the denominator instead of inflating the estimate.
+        snapshot.graphrate_elapsed_ms = snapshot.uptime_ms;
+        snapshot.graphrate_units = "graphs_per_second";
+        snapshot.graphrate_cycle_yield_denominator =
+            swap_cuckaroo29s_expected_cycle_yield_denominator;
+        snapshot.graphrate_source = "pool_settled_accepted_share_estimate";
+        snapshot.graphrate_basis =
+            "estimated effective: 32 * settled accepted share difficulty / elapsed time (includes pauses)";
+        snapshot.credited_graphrate_average =
+            cuckaroo29s_graphrate(accepted_work_total_, snapshot.uptime_ms);
         snapshot.estimated_graphrate_average =
-            uptime_s > 0.0 ? accepted_work_total_ / uptime_s : 0.0;
+            cuckaroo29s_graphrate(accepted_work_total_, snapshot.uptime_ms);
+        snapshot.rolling_graphrate_average = rolling_graphrate_average();
         snapshot.process = sample_process_telemetry();
         snapshot.capacity.max_connections = config_.max_connections;
         snapshot.capacity.connections_active = metrics_.connections_active;
@@ -3349,6 +3458,19 @@ struct Server::Impl {
         p.template_expired = metrics_.template_expired;
         p.authoritative_tip_changes = metrics_.authoritative_tip_changes;
         p.accepted_work_total = accepted_work_total_;
+        p.stale_reasons = metrics_.stale_reasons;
+        p.mining_paused = block_controller_ && block_controller_->mining_paused();
+        p.mining_pause_reason =
+            p.mining_paused ? block_controller_->pause_reason() : std::string{};
+        p.mining_pause_events = metrics_.mining_pause_events;
+        p.mining_resume_events = metrics_.mining_resume_events;
+        p.resume_job_broadcasts = metrics_.resume_job_broadcasts;
+        const std::uint64_t current_pause_ms =
+            p.mining_paused && live_now >= pause_started_ms_
+                ? live_now - pause_started_ms_
+                : 0;
+        p.current_pause_ms = current_pause_ms;
+        p.mining_paused_total_ms = metrics_.mining_paused_total_ms + current_pause_ms;
         p.share_latency_samples = share_latency_count_;
         if (share_latency_count_ > 0) {
             p.share_latency_last_ns = share_latency_last_ns_;
@@ -3391,9 +3513,11 @@ struct Server::Impl {
             w.duplicate_submissions = state.duplicate;
             w.mismatched_submissions = state.mismatched;
             w.accepted_work = state.accepted_work;
-            const double worker_s = static_cast<double>(w.connected_ms) / 1000.0;
+            w.stale_reasons = state.stale_reasons;
+            w.credited_graphrate_average =
+                cuckaroo29s_graphrate(state.accepted_work, w.connected_ms);
             w.estimated_graphrate_average =
-                worker_s > 0.0 ? state.accepted_work / worker_s : 0.0;
+                cuckaroo29s_graphrate(state.accepted_work, w.connected_ms);
             if (const auto activity = last_activity_by_session.find(session_id);
                 activity != last_activity_by_session.end()) {
                 w.last_activity_age_ms =
@@ -3420,6 +3544,8 @@ struct Server::Impl {
         b.alternative_proofs = lifecycle.cumulative.alternative_proofs;
         b.eligibility_failures = lifecycle.cumulative.eligibility_failures;
         b.reconciliation_errors = lifecycle.cumulative.reconciliation_errors;
+        b.unresolved_reconciliation_failures =
+            lifecycle.current.unresolved_reconciliation_failures;
         b.total_candidates = lifecycle.current.total_candidates;
         b.current_admitted = lifecycle.current.admitted;
         b.current_submission_pending = lifecycle.current.submission_pending;

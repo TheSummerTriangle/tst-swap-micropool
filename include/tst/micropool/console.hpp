@@ -42,6 +42,8 @@ struct RenderState {
     // retained blocks; the renderer clamps the page to the available range.
     std::size_t blocks_page = 0;
     std::size_t blocks_page_size = 10;
+    std::size_t workers_page = 0;
+    std::size_t workers_page_size = 8;
 };
 
 struct SetupWizardResult {
@@ -53,7 +55,7 @@ struct SetupWizardResult {
 };
 
 std::string render_banner(const PoolTelemetrySnapshot& snapshot,
-                          const Options& options);
+                          const Options& options, bool identity_only = false);
 std::string render_summary(const PoolTelemetrySnapshot& snapshot,
                            const Options& options,
                            const RenderState& state = {});
@@ -62,6 +64,11 @@ std::string render_summary(const PoolTelemetrySnapshot& snapshot,
 std::string render_panel(char key, const PoolTelemetrySnapshot& snapshot,
                          const Options& options,
                          const RenderState& state = {});
+
+// Scrolling event output shares the miner's timestamp and label columns.
+enum class EventTone { normal, success, warning, error, info };
+std::string render_event(std::string_view timestamp, std::string_view label,
+                         std::string_view message, EventTone tone, const Options& options);
 
 // Quiet-by-default event derivation between snapshots. Accepted-share and new
 // job lines are emitted only when the matching notification toggle is on;
@@ -86,7 +93,12 @@ private:
     bool persistence_healthy_ = true;
     bool persistence_enabled_ = false;
     std::string mining_pause_reason_;
-    std::vector<std::string> block_states_;
+    struct BlockEventState {
+        std::uint64_t sequence;
+        std::string state;
+        std::uint64_t attempts;
+    };
+    std::vector<BlockEventState> block_states_;
 };
 
 // Wizard screens shared by the interactive setup flow and preview generator.

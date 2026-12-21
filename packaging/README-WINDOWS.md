@@ -1,4 +1,4 @@
-TST Swap MicroPool 0.1.0 Early Access - Windows x64
+TST Swap MicroPool 0.1.0-early-access - Windows x64
 
 Self-hosted solo mining for Swap (XWP). Native, lightweight, headless pool with
 an optional Catppuccin Mocha terminal console, setup wizard and read-only
@@ -6,7 +6,7 @@ telemetry monitor. No account, cloud service, developer fee or private-key
 custody.
 
 Native Windows package status:
-  0.1.0 Early Access package built natively with MSVC/x64 and exercised by a
+  0.1.0-early-access package built natively with MSVC/x64 and exercised by a
   short native package smoke test (launchers, setup wizard, loopback mock
   server, read-only console render, clean shutdown). The Winsock/WSAPoll server
   transport and interactive Mocha console terminal path are implemented for
@@ -19,8 +19,7 @@ Windows commands:
   Expand-Archive .\tst-swap-micropool-win64.zip -DestinationPath tst-swap-micropool
   cd tst-swap-micropool
   .\tst-swap-micropool.cmd setup --config micropool-config.json
-  .\tst-swap-micropool.cmd server --config micropool-config.json
-  .\tst-swap-micropool.cmd monitor --snapshot micropool-telemetry.json
+  .\tst-swap-micropool.cmd launch --config micropool-config.json
 
 Downloads (release page):
   https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access
@@ -32,14 +31,19 @@ Downloads (release page):
   same verified source revision.
 
 Launchers and binaries:
-  tst-swap-micropool.cmd          unified launcher (setup/monitor/server/help/version)
+  tst-swap-micropool.cmd          unified launcher (launch/setup/monitor/server/help/version)
+  tst-swap-micropool-launch.ps1   unified launch helper used by the .cmd launcher
   tst-swap-micropool-setup.cmd    configuration wizard wrapper
   tst-swap-micropool-server.cmd   headless server wrapper
   tst-swap-micropool-console.cmd  Mocha console/monitor wrapper
   mp-micropool-server.exe         headless server executable
   mp-micropool-console.exe        console, monitor and setup wizard executable
 
-The setup wizard supports mock/test, live-isolated testnet/fakechain and
+`launch` starts the server as an owned child and presents the native Mocha
+console in the same terminal. Raw server output is appended to the diagnostic
+log; closing that terminal stops the owned server gracefully. The standalone
+`server` and read-only `monitor` commands remain available. The setup wizard
+supports mock/test, live-isolated testnet/fakechain and
 explicit mainnet opt-in. It writes schema-v1 JSON only, starts nothing and
 never asks for a private key or seed. Mainnet mode requires an operator-run
 local synchronized Swap daemon on loopback, durable persistence, a persistent
@@ -67,7 +71,7 @@ Corresponding source:
   and SHA256SUMS).
 
 Qualification limitations:
-  This is an unsigned 0.1.0 Early Access package, not production-ready or an
+  This is an unsigned 0.1.0-early-access package, not production-ready or an
   endurance qualification. Full MP-007B W-1..W-3 Windows qualification,
   seven-day endurance, restart/reorg/failure drills and physical power-loss
   qualification remain open/not run.

@@ -1,11 +1,11 @@
-TST Swap MicroPool 0.1.0 Early Access - Linux x86_64
+TST Swap MicroPool 0.1.0-early-access - Linux x86_64
 
 Self-hosted solo mining for Swap (XWP). Native, lightweight, headless pool with
 an optional Catppuccin Mocha terminal console, setup wizard and read-only
 telemetry monitor. No account, cloud service, developer fee or private-key
 custody.
 
-This is an unsigned 0.1.0 Early Access package built from the verified release
+This is an unsigned 0.1.0-early-access package built from the verified release
 source revision. It is not production-ready: full MP-007B W-1..W-3 Windows
 qualification, MP-011 seven-day endurance, restart/reorg/failure drills and
 physical power-loss qualification remain open. See docs/RELEASE-GATES.md.
@@ -16,8 +16,7 @@ Quick start:
   cd tst-swap-micropool
   sha256sum -c SHA256SUMS
   ./tst-swap-micropool setup --config micropool-config.json
-  ./tst-swap-micropool server --config micropool-config.json
-  ./tst-swap-micropool monitor --snapshot micropool-telemetry.json
+  ./tst-swap-micropool launch --config micropool-config.json
 
 The setup wizard supports mock/test, live-isolated testnet/fakechain and
 explicit mainnet opt-in. It writes schema-v1 JSON only, never starts a server
@@ -37,17 +36,21 @@ Downloads (release page):
   same verified source revision.
 
 Launchers and binaries:
-  ./tst-swap-micropool            unified launcher (setup/monitor/server/help/version)
+  ./tst-swap-micropool            unified launcher (launch/setup/monitor/server/help/version)
   ./tst-swap-micropool-setup      configuration wizard wrapper
   ./tst-swap-micropool-server     headless server wrapper
   ./tst-swap-micropool-console    Mocha console/monitor wrapper
   ./mp-micropool-server           headless server executable
   ./mp-micropool-console          console, monitor and setup wizard executable
 
-Console keys: H overview, S shares/workers, B blocks, N daemon/network,
-P persistence, ? help; A/J/V/C preferences; Q closes only the monitor. Quitting
-the monitor never stops the pool. Interactive keyboard mode requires a TTY;
-non-interactive output is read-only and supports `--once`, `--panel` and JSON.
+`launch` starts the server as an owned child and presents the native Mocha
+console in the same terminal. Raw server output is appended to the diagnostic
+log; closing that terminal stops the owned server gracefully. The standalone
+`server` and read-only `monitor` commands remain available. Console keys:
+H overview, S shares/workers, B blocks, N daemon/network, P persistence, ? help;
+A/J/V/C preferences; Q closes only the standalone monitor, where quitting never
+stops the pool. Interactive keyboard mode requires a TTY; non-interactive output
+is read-only and supports `--once`, `--panel` and JSON.
 
 Mock quick smoke (no daemon, miner or wallet):
   ./tst-swap-micropool server --mock-mode --bind 127.0.0.1 --port 0 \
@@ -93,7 +96,7 @@ Corresponding source:
   and SHA256SUMS).
 
 Qualification limitations:
-  This is an unsigned 0.1.0 Early Access package, not a production/endurance
+  This is an unsigned 0.1.0-early-access package, not a production/endurance
   qualification. Full MP-007B W-1..W-3 Windows qualification, seven-day
   endurance, restart/reorg/failure drills and physical power-loss qualification
   remain open/not run. Linux x86_64 package smoke tests do not replace those

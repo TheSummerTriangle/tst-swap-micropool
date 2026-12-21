@@ -29,22 +29,20 @@ and nobody in the middle. It is a single folder for Linux or Windows, written in
 
 ## Download
 
-**TST Swap MicroPool 0.1.0 Early Access**
+**Early Access — Coming Soon**
 
-- **[Download for Linux](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-linux-x86_64.tar.zst)**: x86_64<br>
+- **Linux** ([Releases](https://github.com/TheSummerTriangle/tst-swap-micropool/releases)): x86_64<br>
   `tst-swap-micropool-linux-x86_64.tar.zst`
-- **[Download for Windows](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-win64.zip)**: Windows x64<br>
+- **Windows** ([Releases](https://github.com/TheSummerTriangle/tst-swap-micropool/releases)): Windows x64<br>
   `tst-swap-micropool-win64.zip`
 
 The pool runs on the CPU: no GPU, CUDA toolkit or installer. [Verify the checksum](docs/INSTALLATION.md#verify-the-package) before you run anything.
-Checksums and provenance are on the [release page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access):
-[SHA256SUMS](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/SHA256SUMS),
-[source manifest](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/corresponding-source.manifest.json),
-[build receipt](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/build-receipt.json) and the
-[corresponding source](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-corresponding-source.tar.zst).
+The first public packages, `SHA256SUMS`, `corresponding-source.manifest.json`, `build-receipt.json` and
+`tst-swap-micropool-corresponding-source.tar.zst` will appear on the
+[Releases page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases) when the Early Access release is published.
 
 > [!IMPORTANT]
-> **Early Access.** 0.1.0 is an unsigned preview and not yet production-ready. Windows
+> **Early Access.** 0.1.0-early-access is an unsigned preview and not yet production-ready. Windows
 > qualification, long-duration endurance, restart and power-loss testing are still open
 > ([release gates](docs/RELEASE-GATES.md)). Mainnet mode is an explicit opt-in. The mining
 > protocol is plain TCP with no TLS or authentication: run the pool on a network you control and
@@ -59,19 +57,21 @@ configuration file and starts nothing.
 
 ```sh
 ./tst-swap-micropool setup --config micropool-config.json
-./tst-swap-micropool server --config micropool-config.json
-# In a second terminal:
-./tst-swap-micropool monitor --snapshot micropool-telemetry.json
+./tst-swap-micropool launch --config micropool-config.json
 ```
 
 **Windows (PowerShell)**
 
 ```powershell
 .\tst-swap-micropool.cmd setup --config micropool-config.json
-.\tst-swap-micropool.cmd server --config micropool-config.json
-# In a second terminal:
-.\tst-swap-micropool.cmd monitor --snapshot micropool-telemetry.json
+.\tst-swap-micropool.cmd launch --config micropool-config.json
 ```
+
+`launch` starts the headless server as an owned child, routes its raw output to
+the diagnostic log and shows the native Mocha console in the same terminal.
+Closing that terminal stops the pool gracefully. The standalone `server` and
+read-only `monitor` commands remain available for separate terminals or service
+management.
 
 Choose **Mock** in setup to look around with packaged fixtures, with no node or miner needed.
 **Mainnet** (option `3`) is a deliberate opt-in: it needs your synchronized node, durable storage
@@ -84,17 +84,17 @@ More: [installation](docs/INSTALLATION.md), [quick start guide](docs/QUICK-START
 ## The Mocha console
 
 <p align="center">
-  <img src="docs/assets/showcase/console.png" alt="The TST Swap MicroPool console in a terminal: the TST mark, a status panel with graph rate, workers, shares, blocks, node and storage state, and the block lifecycle with a candidate ledger, in Catppuccin Mocha colors." width="86%">
+  <img src="docs/assets/showcase/console.png" alt="The final TST Swap MicroPool console in a terminal: the TST mark, an overview with pool, performance, shares, blocks, node and storage state, and a block lifecycle event with the combined outcome column, in Catppuccin Mocha colors." width="86%">
 </p>
 
 <p align="center">
-  <sub>Output of the console's own code, rendered from synthetic fixture data in mock mode. No pool, node, miner or wallet was involved,<br>
+  <sub>Final packaged console output captured from synthetic fixture data in mock mode. No pool, node, miner or wallet was involved,<br>
   and none of the values is a measurement.</sub>
 </p>
 
 `monitor` opens a read-only view of the running pool. Press a key to move around without leaving the terminal:
 `H` overview, `S` shares and workers, `B` blocks, `N` node and network, `P` storage, `?` help, `Q` quit.
-Quitting the monitor never stops the pool. See the [console guide](docs/CONSOLE.md).
+In the integrated `launch` session, quitting the console or closing the terminal stops the owned pool gracefully; the standalone monitor is read-only, and quitting it never stops the pool. See the [console guide](docs/CONSOLE.md).
 
 ## Why TST Swap MicroPool
 

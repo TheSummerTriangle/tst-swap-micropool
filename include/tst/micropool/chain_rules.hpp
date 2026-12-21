@@ -20,6 +20,13 @@ namespace tst::micropool {
 inline constexpr std::uint64_t swap_coinbase_unlock_window = 60;
 inline constexpr std::uint64_t swap_max_block_number = 500000000;
 inline constexpr std::uint64_t swap_difficulty_target_seconds = 15;
+// Cuckaroo29s uses a 32-edge cycle in a 29-bit bipartite graph. The expected
+// number of 32-cycles per graph is approximately 1/32, and a valid cycle meets
+// difficulty D with probability approximately 1/D. One accepted share of
+// difficulty D therefore represents about 32*D expected physical graphs.
+// This consensus-grounded factor is not an empirical multiplier.
+inline constexpr std::uint64_t swap_cuckaroo29s_expected_cycle_yield_denominator = 32;
+inline constexpr std::uint64_t swap_graphrate_rolling_window_ms = 60000;
 inline constexpr std::uint64_t swap_locked_tx_allowed_delta_blocks = 1;
 inline constexpr std::uint64_t swap_locked_tx_allowed_delta_seconds =
     swap_difficulty_target_seconds * swap_locked_tx_allowed_delta_blocks;

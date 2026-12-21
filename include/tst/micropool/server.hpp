@@ -6,6 +6,7 @@
 #include "tst/micropool/candidate_sink.hpp"
 #include "tst/micropool/server_config.hpp"
 #include "tst/micropool/template_source.hpp"
+#include "tst/micropool/telemetry.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -53,6 +54,13 @@ struct ServerMetrics {
     std::uint64_t accepted_shares = 0;
     std::uint64_t rejected_shares = 0;
     std::uint64_t stale_shares = 0;
+    // Display-only counters by stale response reason. Never used for share
+    // credit, settlement or consensus authority.
+    StaleReasonTelemetry stale_reasons;
+    std::uint64_t mining_pause_events = 0;
+    std::uint64_t mining_resume_events = 0;
+    std::uint64_t mining_paused_total_ms = 0;
+    std::uint64_t resume_job_broadcasts = 0;
     // MP-008D1: accepted shares credited on a timestamp-refresh predecessor
     // job within its bounded grace and expired predecessor slots cleaned up.
     std::uint64_t timestamp_predecessor_credits = 0;

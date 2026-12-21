@@ -3,6 +3,7 @@
 #include "tst/micropool/config_file.hpp"
 #include "tst/micropool/console.hpp"
 #include "tst/micropool/telemetry.hpp"
+#include "tst/micropool/version.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -472,7 +473,16 @@ int main(int argc, char** argv) {
         return 2;
     }
     if (args.help) { print_help(); return 0; }
-    if (args.version) { std::cout << "tst-swap-micropool 0.1.0 (Early Access)\n"; return 0; }
+    if (args.version) { std::cout << "tst-swap-micropool " << tst::micropool::version << "\n"; return 0; }
+
+    // Keep the terminal/window title branded consistently with TST Swap Miner.
+    if (stdout_is_tty()) {
+#if defined(_WIN32)
+        (void)SetConsoleTitleW(L"TST Swap MicroPool");
+#else
+        std::cout << "\033]0;TST Swap MicroPool\007" << std::flush;
+#endif
+    }
 
     TerminalGuard terminal;
     (void)terminal.prepare_display();
@@ -490,13 +500,20 @@ int main(int argc, char** argv) {
     options.accepted_notifications = args.accepted_notifications;
     options.job_notifications = args.job_notifications;
 
+    const auto event = [&](std::string_view label, std::string_view message,
+                           EventTone tone = EventTone::normal) {
+        std::cout << render_event(timestamp_now_ms(wall_now_ms()), label, message, tone, options)
+                  << '\n';
+    };
+
     const std::string preferences_path =
         args.preferences_path.empty() ? default_preferences_path() : args.preferences_path;
     const bool preferences_enabled = !args.no_preferences;
     if (preferences_enabled) {
         std::string preferences_error;
         if (!load_console_preferences(preferences_path, options, preferences_error))
-            std::cerr << "preferences warning: " << preferences_error << '\n';
+            std::cerr << render_event(timestamp_now_ms(wall_now_ms()), "CONSOLE",
+                "Preferences warning: " + preferences_error, EventTone::warning, options) << '\n';
     }
     if (args.compact_set) options.compact = args.compact;
     if (args.verbosity_set)
@@ -508,7 +525,7 @@ int main(int argc, char** argv) {
         if (!preferences_enabled) return;
         std::string preferences_error;
         if (!save_console_preferences(preferences_path, options, preferences_error))
-            std::cout << "CONSOLE   Preferences save failed: " << preferences_error << '\n';
+            event("CONSOLE", "Preferences save failed: " + preferences_error, EventTone::warning);
     };
 
     if (args.setup || args.setup_preview == "wizard") {
@@ -562,7 +579,7 @@ int main(int argc, char** argv) {
         if (!args.panel.empty()) {
             std::cout << render_panel(args.panel.front(), snapshot, options);
         } else {
-            std::cout << render_banner(snapshot, options) << render_summary(snapshot, options);
+            std::cout << render_summary(snapshot, options);
         }
         return 0;
     }
@@ -577,18 +594,18 @@ int main(int argc, char** argv) {
     EventTracker tracker;
     bool have_snapshot = false;
     std::string last_warning;
-    double last_work = 0.0;
-    std::uint64_t last_generated = 0;
-    std::optional<double> rolling;
     bool stale_reported = false;
     std::size_t blocks_page = 0;
+    std::size_t workers_page = 0;
+    char pagination_panel = 'B';
     constexpr std::size_t block_page_size = 10;
     auto last_summary = std::chrono::steady_clock::now();
     auto make_render_state = [&](const PoolTelemetrySnapshot& s) {
         RenderState state;
-        state.rolling_graphrate = rolling;
+        state.rolling_graphrate = s.rolling_graphrate_average;
         state.blocks_page = blocks_page;
         state.blocks_page_size = block_page_size;
+        state.workers_page = workers_page;
         const std::uint64_t now_ms = wall_now_ms();
         const std::uint64_t age_ms =
             now_ms > s.generated_unix_ms ? now_ms - s.generated_unix_ms : 0;
@@ -609,22 +626,12 @@ int main(int argc, char** argv) {
             const std::string stamp = timestamp_now_ms(snapshot.generated_unix_ms);
             if (!have_snapshot) {
                 have_snapshot = true;
-                std::cout << render_banner(snapshot, options);
+                std::cout << render_banner(snapshot, options, true);
                 tracker.prime(snapshot);
                 const RenderState state = make_render_state(snapshot);
                 std::cout << render_summary(snapshot, options, state);
-                last_work = snapshot.pool.accepted_work_total;
-                last_generated = snapshot.generated_unix_ms;
                 last_summary = std::chrono::steady_clock::now();
             } else {
-                if (snapshot.generated_unix_ms > last_generated) {
-                    const double dt =
-                        static_cast<double>(snapshot.generated_unix_ms - last_generated) / 1000.0;
-                    const double dw = snapshot.pool.accepted_work_total - last_work;
-                    if (dt > 0.0 && dw >= 0.0) rolling = dw / dt;
-                }
-                last_work = snapshot.pool.accepted_work_total;
-                last_generated = snapshot.generated_unix_ms;
                 for (const auto& line : tracker.diff(snapshot, options, stamp)) {
                     std::cout << line << '\n';
                 }
@@ -640,26 +647,21 @@ int main(int argc, char** argv) {
                 if (state.snapshot_stale) {
                     if (!stale_reported) {
                         stale_reported = true;
-                        std::cout << stamp << "  WATCH     Telemetry snapshot is stale (age "
-                                  << (*state.snapshot_age_ms / 1000) << " s); pool writer "
-                                  << "may have stopped updating\n";
+                        event("WATCH", "Telemetry snapshot is stale (age " +
+                              std::to_string(*state.snapshot_age_ms / 1000) +
+                              " s); pool writer may have stopped updating", EventTone::warning);
                     }
                 } else {
                     stale_reported = false;
                 }
             }
             if (!snapshot.process_active) {
-                std::cout << stamp << "  POOL      stopped (final snapshot); monitor exiting\n";
+                event("POOL", "Stopped (final snapshot); monitor exiting");
                 break;
             }
         } else if (load_error != last_warning) {
             last_warning = load_error;
-            std::cout << timestamp_now_ms(
-                             static_cast<std::uint64_t>(
-                                 std::chrono::duration_cast<std::chrono::milliseconds>(
-                                     std::chrono::system_clock::now().time_since_epoch())
-                                     .count()))
-                      << "  WATCH     " << load_error << '\n';
+            event("WATCH", load_error, EventTone::warning);
         }
 
         if (interactive) {
@@ -673,7 +675,7 @@ int main(int argc, char** argv) {
                     const char upper = static_cast<char>(
                         std::toupper(static_cast<unsigned char>(key)));
                     if (upper == 'Q') {
-                        std::cout << "CONSOLE   Monitor closed; pool continues\n";
+                        event("CONSOLE", "Monitor closed; pool continues");
                         std::cout.flush();
                         terminal.restore();
                         return 0;
@@ -684,12 +686,7 @@ int main(int argc, char** argv) {
                         PoolTelemetrySnapshot panel_snapshot;
                         std::string panel_error;
                         if (!load_snapshot(panel_snapshot, panel_error)) continue;
-                        if (upper == 'B') {
-                            const std::size_t count = panel_snapshot.blocks.candidates.size();
-                            const std::size_t pages =
-                                count == 0 ? 1 : (count + block_page_size - 1) / block_page_size;
-                            if (blocks_page >= pages) blocks_page = pages - 1;
-                        }
+                        if (upper == 'B' || upper == 'S') pagination_panel = upper;
                         const RenderState state = make_render_state(panel_snapshot);
                         std::cout << render_panel(upper, panel_snapshot, options, state);
                         std::cout.flush();
@@ -700,48 +697,50 @@ int main(int argc, char** argv) {
                         PoolTelemetrySnapshot panel_snapshot;
                         std::string panel_error;
                         if (!load_snapshot(panel_snapshot, panel_error)) continue;
-                        const std::size_t count = panel_snapshot.blocks.candidates.size();
-                        const std::size_t pages =
-                            count == 0 ? 1 : (count + block_page_size - 1) / block_page_size;
-                        if (upper == ']' && blocks_page + 1 < pages) ++blocks_page;
-                        if (upper == '[' && blocks_page > 0) --blocks_page;
-                        std::cout << "CONSOLE   Block history page " << (blocks_page + 1)
-                                  << " / " << pages << '\n';
+                        const std::size_t count = pagination_panel == 'S'
+                            ? panel_snapshot.workers.size() : panel_snapshot.blocks.candidates.size();
+                        const std::size_t page_size = pagination_panel == 'S' ? 8 : block_page_size;
+                        std::size_t& page = pagination_panel == 'S' ? workers_page : blocks_page;
+                        const std::size_t pages = count ? (count + page_size - 1) / page_size : 1;
+                        page = std::min(page, pages - 1);
+                        if (upper == ']' && page + 1 < pages) ++page;
+                        if (upper == '[' && page > 0) --page;
+                        event("CONSOLE", std::string(pagination_panel == 'S' ? "Worker" : "Block history") +
+                              " page " + std::to_string(page + 1) + " / " + std::to_string(pages));
                         const RenderState state = make_render_state(panel_snapshot);
-                        std::cout << render_panel('B', panel_snapshot, options, state);
+                        std::cout << render_panel(pagination_panel, panel_snapshot, options, state);
                         std::cout.flush();
                         continue;
                     }
                     if (upper == 'A') {
                         options.accepted_notifications = !options.accepted_notifications;
-                        std::cout << "CONSOLE   Accepted-share notifications "
-                                  << (options.accepted_notifications ? "On" : "Off") << '\n';
+                        event("CONSOLE", std::string("Accepted-share notifications ") +
+                              (options.accepted_notifications ? "On" : "Off"));
                         std::cout.flush();
                         save_preferences();
                         continue;
                     }
                     if (upper == 'J') {
                         options.job_notifications = !options.job_notifications;
-                        std::cout << "CONSOLE   Job notifications "
-                                  << (options.job_notifications ? "On" : "Off") << '\n';
+                        event("CONSOLE", std::string("Job notifications ") +
+                              (options.job_notifications ? "On" : "Off"));
                         std::cout.flush();
                         save_preferences();
                         continue;
                     }
                     if (upper == 'V') {
                         options.verbosity = (options.verbosity + 1) % 3;
-                        std::cout << "CONSOLE   Verbosity "
-                                  << (options.verbosity == 0 ? "quiet" :
-                                      options.verbosity == 1 ? "normal" : "verbose")
-                                  << '\n';
+                        event("CONSOLE", std::string("Verbosity ") +
+                              (options.verbosity == 0 ? "quiet" :
+                               options.verbosity == 1 ? "normal" : "verbose"));
                         std::cout.flush();
                         save_preferences();
                         continue;
                     }
                     if (upper == 'C') {
                         options.compact = !options.compact;
-                        std::cout << "CONSOLE   Display "
-                                  << (options.compact ? "compact" : "detailed") << '\n';
+                        event("CONSOLE", std::string("Display ") +
+                              (options.compact ? "compact" : "detailed"));
                         std::cout.flush();
                         save_preferences();
                         continue;
@@ -762,7 +761,7 @@ int main(int argc, char** argv) {
     }
 #endif
     if (stop_signal != 0) {
-        std::cout << "CONSOLE   Monitor interrupted; pool continues\n";
+        event("CONSOLE", "Monitor interrupted; pool continues", EventTone::warning);
         return 130;
     }
     return 0;

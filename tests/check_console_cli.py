@@ -6,6 +6,7 @@ import json
 import os
 import pathlib
 import pty
+import re
 import select
 import selectors
 import signal
@@ -64,7 +65,7 @@ with tempfile.TemporaryDirectory(prefix="mp009-console-") as temp:
                 return None
             with open(snapshot_path, "r", encoding="utf-8") as handle:
                 data = json.load(handle)
-            if data.get("schema_version") == 1 and data.get("process_active") is True:
+            if data.get("schema_version") == 2 and data.get("process_active") is True:
                 return data
             return None
 
@@ -140,8 +141,8 @@ with tempfile.TemporaryDirectory(prefix="mp009-console-") as temp:
             capture_output=True, text=True, timeout=5)
         check(result.returncode == 0, f"console --once failed: {result.stderr}")
         text = result.stdout
-        for needle in ["TST Swap MicroPool", "MOCK", "pool-verified", "Workers",
-                       "Persistence", "Daemon", "Network", "console-smoke"]:
+        for needle in ["TST Swap MicroPool", "MOCK", "Performance", "Workers",
+                       "Persistence", "Node", "Network rate"]:
             check(needle in text, f"console summary missing: {needle}")
         check("\x1b" not in text and all(ord(c) < 128 for c in text),
               "ascii/no-color output contains ANSI or high bytes")
@@ -154,14 +155,14 @@ with tempfile.TemporaryDirectory(prefix="mp009-console-") as temp:
               and "Block history" in panel.stdout,
               "blocks panel smoke failed")
 
-        # Redirected JSON behavior: auto mode emits schema-v1 JSON.
+        # Redirected JSON behavior: auto mode emits schema-v2 JSON.
         as_json = subprocess.run(
             [console, "--snapshot", snapshot_path, "--width", "60",
              "--no-preferences"],
             capture_output=True, text=True, timeout=5)
         check(as_json.returncode == 0, "redirected JSON mode failed")
         parsed = json.loads(as_json.stdout)
-        check(parsed["schema_version"] == 1 and parsed["source"] == "pool",
+        check(parsed["schema_version"] == 2 and parsed["source"] == "pool",
               "redirected JSON schema mismatch")
 
         # Interactive PTY monitor: H needs no terminal takeover; Q quits only the
@@ -169,7 +170,7 @@ with tempfile.TemporaryDirectory(prefix="mp009-console-") as temp:
         master, slave = pty.openpty()
         monitor = subprocess.Popen(
             [console, "--snapshot", snapshot_path, "--ascii", "always",
-             "--color", "never", "--interval-ms", "100",
+             "--color", "always", "--interval-ms", "100",
              "--preferences", preferences_path],
             stdin=slave, stdout=slave, stderr=slave, close_fds=True)
         os.close(slave)
@@ -191,6 +192,16 @@ with tempfile.TemporaryDirectory(prefix="mp009-console-") as temp:
             time.sleep(0.1)
             os.write(master, b"[")
             time.sleep(0.1)
+            os.write(master, b"S")
+            time.sleep(0.1)
+            os.write(master, b"]")
+            time.sleep(0.1)
+            os.write(master, b"C")
+            time.sleep(0.1)
+            os.write(master, b"S")
+            time.sleep(0.1)
+            os.write(master, b"C")
+            time.sleep(0.1)
             os.write(master, b"H")
             time.sleep(0.2)
             os.write(master, b"Q")
@@ -208,14 +219,28 @@ with tempfile.TemporaryDirectory(prefix="mp009-console-") as temp:
                 monitor.kill()
                 monitor.wait(timeout=3)
             os.close(master)
-        text = output.decode("utf-8", "replace")
+        raw = output.decode("utf-8", "replace")
+        check(re.search(r"\x1b\[38;2;147;153;178m\d{2}:\d{2}:\d{2}\x1b\[0m  "
+                        r"\x1b\[38;2;148;226;213mCONSOLE\x1b\[0m   "
+                        r"\x1b\[38;2;205;214;244mAccepted-share notifications On\x1b\[0m", raw),
+              "interactive preference event does not use the shared ANSI spans")
+        text = re.sub(r"\x1b\[[0-9;]*m", "", raw)
         check(rc_monitor == 0, f"interactive monitor did not exit cleanly: {rc_monitor}")
+        check("TST Swap MicroPool" in text, "interactive product label missing")
+        check("Mocha console" in text, "interactive startup banner was not rendered")
+        check("\x1b]0;TST Swap MicroPool\x07" in text,
+              "terminal/window title was not set to the product name")
+        check("mock_rpc_bridge" not in text,
+              "internal template terminology leaked into startup output")
         check("Monitor closed; pool continues" in text, "interactive Q message missing")
         check("Blocks" in text or "Pool" in text, "interactive panel output missing")
         check("Accepted-share notifications On" in text,
               "interactive preference toggle missing")
         check("Block history page" in text,
               "interactive block-history pagination missing")
+        check("Worker page" in text, "interactive worker pagination missing")
+        check("Display detailed" in text and "Latency samples" in text and
+              "Display compact" in text, "detailed mode unavailable via C")
         with open(preferences_path, "r", encoding="utf-8") as handle:
             saved_preferences = json.load(handle)
         check(saved_preferences.get("accepted_notifications") is True,
@@ -226,7 +251,7 @@ with tempfile.TemporaryDirectory(prefix="mp009-console-") as temp:
              "--preferences", preferences_path],
             capture_output=True, text=True, timeout=5)
         check(restored.returncode == 0 and
-              "Accepted-share notifications (On)" in restored.stdout,
+              "Accepted shares  On" in restored.stdout,
               "saved preferences were not loaded")
 
         # Configuration wizard via CLI writes a validated config without starting

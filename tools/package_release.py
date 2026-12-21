@@ -21,7 +21,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 sys.dont_write_bytecode = True
 
 PRODUCT = "TST Swap MicroPool"
-VERSION = "0.1.0"
+VERSION = "0.1.0-early-access"
 RELEASE_MILESTONE = "RELEASE-001"
 LINUX_ARCHIVE = "tst-swap-micropool-linux-x86_64.tar.zst"
 WINDOWS_ARCHIVE = "tst-swap-micropool-win64.zip"
@@ -63,10 +63,11 @@ WINDOWS_LAUNCHERS = (
     "tst-swap-micropool-server.cmd",
     "tst-swap-micropool-console.cmd",
     "tst-swap-micropool-setup.cmd",
+    "tst-swap-micropool-launch.ps1",
 )
 EXCLUDED_SOURCE_PREFIXES = ("docs/receipts/",)
 QUALIFICATION_LIMITATIONS = [
-    "TST Swap MicroPool 0.1.0 Early Access package; unsigned and not production-ready.",
+    "TST Swap MicroPool 0.1.0-early-access Early Access package; unsigned and not production-ready.",
     "Platform package integrity and short smoke checks do not substitute for physical power-loss or seven-day endurance qualification.",
     "MP-007B W-1..W-3 Windows qualification and MP-011 endurance/production gates remain open as recorded in docs/RELEASE-GATES.md.",
     "No release signing key was generated or used; packages are checksum-verifiable but unsigned.",

@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# TST Swap MicroPool 0.1.0 Early Access — public publication plan
+# TST Swap MicroPool 0.1.0-early-access Early Access — public publication plan
 
 Status: **prepared; not executed.** This repository, its visibility, its
 history and the draft release remain unchanged pending owner approval.
@@ -9,8 +9,7 @@ Publication is coordinated with TST Swap Miner.
 
 - Preserve the product name **TST Swap MicroPool** and the repository name
   `TheSummerTriangle/tst-swap-micropool`.
-- Release tag/name: `v0.1.0-early-access` — **TST Swap MicroPool 0.1.0 Early
-  Access**.
+- Release tag/name: `v0.1.0-early-access` — **TST Swap MicroPool 0.1.0-early-access**.
 - Keep the early-access status, GPL-3.0-or-later license, upstream notices and
   all documented qualification limitations unchanged.
 
@@ -52,7 +51,7 @@ provenance remains valid; their hashes are recorded unchanged.
 1. Review and accept the sanitized public documentation and public source
    snapshot verification.
 2. Confirm coordination with TST Swap Miner for the same publication window.
-3. Confirm release signing status (the 0.1.0 Early Access artifacts remain
+3. Confirm release signing status (the 0.1.0-early-access artifacts remain
    unsigned; no signing key exists) and explicit publication authorization.
 4. Confirm the draft release tag/target and final asset `SHA256SUMS`.
 5. Publish the draft release only after approval; verify public asset links and

@@ -548,8 +548,7 @@ monitor or terminal renderer is coupled to the bridge in MP-004.
   (`observe_daemon_bridge.py`) exercise real loopback mock HTTP RPC and the
   unmodified headless executable.
 
-See [PERFORMANCE.md](PERFORMANCE.md) for summarized latency/memory observations;
-full commands, logs, transcripts and SHA256SUMS are retained in the private
-development repository. All mock qualification is explicitly separate from live
-Swap-daemon, Boost 128-bit, multi-transaction fixture, Windows and physical
-mining gates.
+See [`docs/receipts/mp-004/`](receipts/mp-004/) for commands, logs, transcripts,
+latency/memory observations and SHA256SUMS. All mock qualification is explicitly
+separate from live Swap-daemon, Boost 128-bit, multi-transaction fixture,
+Windows and physical mining gates.

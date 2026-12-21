@@ -35,6 +35,32 @@ bool has_high_byte(std::string_view text) {
     return false;
 }
 
+std::size_t count_occurrences(std::string_view text, std::string_view needle) {
+    std::size_t count = 0;
+    std::size_t position = 0;
+    while ((position = text.find(needle, position)) != std::string_view::npos) {
+        ++count;
+        position += needle.size();
+    }
+    return count;
+}
+
+bool line_contains_both(std::string_view text, std::string_view first,
+                        std::string_view second) {
+    std::size_t start = 0;
+    while (start <= text.size()) {
+        const auto end = text.find('\n', start);
+        const auto line = text.substr(
+            start, end == std::string_view::npos ? std::string_view::npos : end - start);
+        if (line.find(first) != std::string_view::npos &&
+            line.find(second) != std::string_view::npos)
+            return true;
+        if (end == std::string_view::npos) break;
+        start = end + 1;
+    }
+    return false;
+}
+
 bool contains_line_wider_than(std::string_view text, unsigned width) {
     std::size_t start = 0;
     while (start <= text.size()) {
@@ -116,10 +142,95 @@ int main(int argc, char** argv) {
                  snapshot.blocks.candidates[0].block_hash);
     MP_CHECK(test, roundtrip.daemon.present && roundtrip.daemon.synchronized);
     MP_EQ(test, roundtrip.network.difficulty, snapshot.network.difficulty);
+    MP_CHECK(test, roundtrip.graphrate_elapsed_ms == snapshot.graphrate_elapsed_ms);
+    MP_CHECK(test, roundtrip.credited_graphrate_average > 0.0);
+    MP_CHECK(test, roundtrip.workers[0].connected_ms == snapshot.workers[0].connected_ms);
+    MP_CHECK(test, roundtrip.pool.stale_reasons.expired ==
+                       snapshot.pool.stale_reasons.expired);
+    MP_CHECK(test, !snapshot.blocks.unresolved_reconciliation_failures.has_value());
+    MP_CHECK(test, !roundtrip.blocks.unresolved_reconciliation_failures.has_value());
+
+    // Historical cumulative errors stay diagnostic; only the live unresolved
+    // gauge drives the warning, and legacy snapshots without the additive
+    // field keep their cumulative fallback.
+    PoolTelemetrySnapshot history = snapshot;
+    history.blocks.reconciliation_errors = 12;
+    history.blocks.unresolved_reconciliation_failures = 0;
+    const auto history_home = strip_ansi(render_panel('H', history, ascii_options(80)));
+    MP_CHECK(test, history_home.find("unresolved reconciliation errors") ==
+                       std::string::npos);
+    Options detailed_console = ascii_options(80);
+    detailed_console.compact = false;
+    detailed_console.verbosity = 2;
+    const auto history_detailed =
+        strip_ansi(render_panel('H', history, detailed_console));
+    MP_CHECK(test, line_contains_both(history_detailed, "Reconcile errors", "12"));
+    MP_CHECK(test, line_contains_both(history_detailed, "Unresolved errors", "0"));
+
+    history.blocks.unresolved_reconciliation_failures = 3;
+    const auto unresolved_home =
+        strip_ansi(render_panel('H', history, ascii_options(80)));
+    MP_CHECK(test, unresolved_home.find("3 unresolved reconciliation errors") !=
+                       std::string::npos);
+    const auto unresolved_summary =
+        strip_ansi(render_summary(history, ascii_options(80)));
+    MP_CHECK(test, unresolved_summary.find("3 unresolved reconciliation errors") !=
+                       std::string::npos);
+    const auto unresolved_blocks =
+        strip_ansi(render_panel('B', history, ascii_options(80)));
+    MP_CHECK(test, unresolved_blocks.find("3 unresolved reconciliation errors") !=
+                       std::string::npos);
+    const auto unresolved_detailed =
+        strip_ansi(render_panel('H', history, detailed_console));
+    MP_CHECK(test, line_contains_both(unresolved_detailed, "Reconcile errors", "12"));
+    MP_CHECK(test, line_contains_both(unresolved_detailed, "Unresolved errors", "3"));
+
+    history.blocks.unresolved_reconciliation_failures = 0;
+    MP_CHECK(test, strip_ansi(render_panel('H', history, ascii_options(80)))
+                       .find("unresolved reconciliation errors") == std::string::npos);
+    MP_CHECK(test, strip_ansi(render_summary(history, ascii_options(80)))
+                       .find("unresolved reconciliation errors") == std::string::npos);
+    MP_CHECK(test, strip_ansi(render_panel('B', history, ascii_options(80)))
+                       .find("unresolved reconciliation errors") == std::string::npos);
+    MP_CHECK(test, line_contains_both(
+                       strip_ansi(render_panel('H', history, detailed_console)),
+                       "Unresolved errors", "0"));
+
+    history.blocks.unresolved_reconciliation_failures.reset();
+    MP_CHECK(test, strip_ansi(render_summary(history, ascii_options(80)))
+                       .find("12 unresolved reconciliation errors") != std::string::npos);
+    MP_CHECK(test, line_contains_both(
+                       strip_ansi(render_panel('H', history, detailed_console)),
+                       "Unresolved errors", "12"));
+
+    history.blocks.unresolved_reconciliation_failures = 0;
+    const std::string explicit_zero = format_pool_telemetry_json(history);
+    PoolTelemetrySnapshot parsed_zero;
+    MP_CHECK(test, parse_pool_telemetry_json(explicit_zero, parsed_zero, error));
+    MP_CHECK(test, parsed_zero.blocks.unresolved_reconciliation_failures.has_value());
+    MP_EQ(test, *parsed_zero.blocks.unresolved_reconciliation_failures, 0u);
+    history.blocks.unresolved_reconciliation_failures = 7;
+    PoolTelemetrySnapshot parsed_seven;
+    MP_CHECK(test, parse_pool_telemetry_json(format_pool_telemetry_json(history),
+                                             parsed_seven, error));
+    MP_CHECK(test, parsed_seven.blocks.unresolved_reconciliation_failures.has_value());
+    MP_EQ(test, *parsed_seven.blocks.unresolved_reconciliation_failures, 7u);
+    history.blocks.unresolved_reconciliation_failures.reset();
+    PoolTelemetrySnapshot parsed_missing;
+    MP_CHECK(test, parse_pool_telemetry_json(format_pool_telemetry_json(history),
+                                             parsed_missing, error));
+    MP_CHECK(test, !parsed_missing.blocks.unresolved_reconciliation_failures.has_value());
 
     const auto banner = render_banner(snapshot, ascii_options(80));
     MP_CHECK(test, banner.find("TST Swap MicroPool") != std::string::npos);
     MP_CHECK(test, banner.find("MOCK") != std::string::npos);
+    MP_CHECK(test, banner.find("version 0.1.0-early-access") != std::string::npos);
+    MP_CHECK(test, banner.find("State") != std::string::npos);
+    MP_CHECK(test, banner.find("Endpoint") != std::string::npos);
+    MP_CHECK(test, banner.find("Node") != std::string::npos);
+    MP_CHECK(test, banner.find("Persistence") != std::string::npos);
+    MP_CHECK(test, banner.find("mock_rpc_bridge") == std::string::npos);
+    MP_CHECK(test, banner.find("Template") == std::string::npos);
     MP_CHECK(test, banner.find("not production") == std::string::npos);
     MP_CHECK(test, banner.find('\033') == std::string::npos);
     MP_CHECK(test, !has_high_byte(banner));
@@ -134,34 +245,64 @@ int main(int argc, char** argv) {
     const std::string color_output = render_panel('H', snapshot, Options{
         80, true, true, false, 1, false, false});
     MP_CHECK(test, color_output.find("\033[38;2;") != std::string::npos);
-    MP_CHECK(test, strip_ansi(color_output).find("Graph rate") != std::string::npos);
+    MP_CHECK(test, strip_ansi(color_output).find("Performance") != std::string::npos);
 
-    for (const unsigned width : {40u, 60u, 80u, 100u}) {
-        for (const char key : {'H', 'S', 'B', 'N', 'P', '?'}) {
-            const auto panel = render_panel(key, snapshot, ascii_options(width));
-            MP_CHECK(test, !panel.empty());
-            MP_CHECK(test, panel.find('\033') == std::string::npos);
-            MP_CHECK(test, !has_high_byte(panel));
-            MP_CHECK(test, !contains_line_wider_than(panel, width));
+    for (const unsigned width : {40u, 60u, 80u, 100u, 120u}) {
+        for (const bool compact : {true, false}) {
+            Options options = ascii_options(width);
+            options.compact = compact;
+            options.verbosity = compact ? 1 : 2;
+            for (const char key : {'H', 'S', 'B', 'N', 'P', '?'}) {
+                const auto panel = render_panel(key, snapshot, options);
+                MP_CHECK(test, !panel.empty());
+                MP_CHECK(test, panel.find('\033') == std::string::npos);
+                MP_CHECK(test, !has_high_byte(panel));
+                MP_CHECK(test, !contains_line_wider_than(panel, width));
+            }
+            const auto summary = render_summary(snapshot, options);
+            MP_CHECK(test, summary.find('\033') == std::string::npos);
+            MP_CHECK(test, !has_high_byte(summary));
+            MP_CHECK(test, !contains_line_wider_than(summary, width));
         }
-        const auto summary = render_summary(snapshot, ascii_options(width));
-        MP_CHECK(test, summary.find('\033') == std::string::npos);
-        MP_CHECK(test, !has_high_byte(summary));
-        MP_CHECK(test, !contains_line_wider_than(summary, width));
     }
 
     const auto overview = strip_ansi(render_panel('H', snapshot, ascii_options(60)));
-    MP_CHECK(test, overview.find("Graph rate") != std::string::npos);
-    MP_CHECK(test, overview.find("pool-verified") != std::string::npos);
-    MP_CHECK(test, overview.find("Miner-reported") != std::string::npos);
+    MP_CHECK(test, overview.find("Pool") != std::string::npos);
+    MP_CHECK(test, overview.find("Performance") != std::string::npos);
+    MP_CHECK(test, overview.find("Shares") != std::string::npos);
+    MP_CHECK(test, overview.find("Blocks") != std::string::npos);
     MP_CHECK(test, overview.find("MOCK") != std::string::npos);
-    MP_CHECK(test, overview.find("CPU (server)") != std::string::npos);
-    MP_CHECK(test, overview.find("2.4%") != std::string::npos);
-    MP_CHECK(test, overview.find("Memory (server)") != std::string::npos);
-    MP_CHECK(test, overview.find("23.0 MiB") != std::string::npos);
-    MP_CHECK(test, overview.find("Worker capacity") != std::string::npos);
-    MP_CHECK(test, overview.find("2 / 32 sessions") != std::string::npos);
-    MP_CHECK(test, overview.find("Telemetry") != std::string::npos);
+    MP_CHECK(test, overview.find("Running") != std::string::npos);
+    MP_CHECK(test, overview.find("Uptime") != std::string::npos);
+    MP_CHECK(test, overview.find("Workers") != std::string::npos);
+    MP_CHECK(test, overview.find("Endpoint") != std::string::npos);
+    MP_CHECK(test, overview.find("Node") != std::string::npos);
+    MP_CHECK(test, overview.find("Persistence") != std::string::npos);
+    MP_CHECK(test, overview.find("Effective rate") != std::string::npos);
+    MP_CHECK(test, overview.find("Network rate") != std::string::npos);
+    MP_CHECK(test, overview.find("Difficulty") != std::string::npos);
+    MP_CHECK(test, overview.find("Time to find") != std::string::npos);
+    MP_CHECK(test, overview.find("Height") != std::string::npos);
+    MP_CHECK(test, overview.find("Accepted") != std::string::npos);
+    MP_CHECK(test, overview.find("Rejected") != std::string::npos);
+    MP_CHECK(test, overview.find("Stale") != std::string::npos);
+    MP_CHECK(test, overview.find("2.0%") != std::string::npos);
+    MP_CHECK(test, overview.find("Confirmed") != std::string::npos);
+    MP_CHECK(test, overview.find("Matured") != std::string::npos);
+    MP_CHECK(test, overview.find("Orphaned") != std::string::npos);
+    // Compact overview omits redundant, unavailable and engineering details.
+    MP_CHECK(test, overview.find("Miner throughput") == std::string::npos);
+    MP_CHECK(test, overview.find("Rate source") == std::string::npos);
+    MP_CHECK(test, overview.find("not solver throughput") == std::string::npos);
+    MP_CHECK(test, overview.find("CPU") == std::string::npos);
+    MP_CHECK(test, overview.find("Memory") == std::string::npos);
+    MP_CHECK(test, overview.find("Capacity") == std::string::npos);
+    MP_CHECK(test, overview.find("Jobs") == std::string::npos);
+    MP_CHECK(test, overview.find("Template") == std::string::npos);
+    MP_CHECK(test, overview.find("Telemetry") == std::string::npos);
+    MP_CHECK(test, overview.find("Recovery") == std::string::npos);
+    MP_CHECK(test, overview.find("Unknown") == std::string::npos);
+
     RenderState stale_state;
     stale_state.snapshot_age_ms = 12000;
     stale_state.snapshot_stale = true;
@@ -175,17 +316,36 @@ int main(int argc, char** argv) {
     fresh_state.snapshot_stale = false;
     const auto fresh_overview =
         strip_ansi(render_panel('H', snapshot, ascii_options(80), fresh_state));
-    MP_CHECK(test, fresh_overview.find("fresh - 500 ms old") != std::string::npos);
+    MP_CHECK(test, fresh_overview.find("fresh -") == std::string::npos);
+    Options detailed_home = ascii_options(80);
+    detailed_home.compact = false;
+    detailed_home.verbosity = 2;
+    const auto fresh_detailed =
+        strip_ansi(render_panel('H', snapshot, detailed_home, fresh_state));
+    MP_CHECK(test, fresh_detailed.find("fresh - 500 ms old") != std::string::npos);
+
+    // Shares and Blocks headings share one horizontal row at desktop widths,
+    // even when the leading Pool/Performance groups have different heights.
+    for (const unsigned width : {80u, 100u, 120u}) {
+        for (const bool compact : {true, false}) {
+            Options options = ascii_options(width);
+            options.compact = compact;
+            options.verbosity = compact ? 1 : 2;
+            const auto home = strip_ansi(render_panel('H', snapshot, options));
+            MP_CHECK(test, line_contains_both(home, "Shares", "Blocks"));
+        }
+    }
 
     // Label-column alignment in the Home/overview panel: all rows in a
     // section share one value column, including wrapped continuation rows.
     {
         const auto home = strip_ansi(render_panel('H', snapshot, ascii_options(100)));
-        auto value_column = [&](const std::string& label, const std::string& value) {
+        auto value_column = [&](const std::string& text, const std::string& label,
+                                const std::string& value) {
             std::size_t start = 0;
-            while (start <= home.size()) {
-                const auto end = home.find('\n', start);
-                const auto line = home.substr(
+            while (start <= text.size()) {
+                const auto end = text.find('\n', start);
+                const auto line = text.substr(
                     start, end == std::string::npos ? std::string::npos : end - start);
                 if (line.find(label) != std::string::npos &&
                     line.find(value) != std::string::npos)
@@ -195,24 +355,31 @@ int main(int argc, char** argv) {
             }
             return std::string::npos;
         };
-        const auto status_col = value_column("Status", "Running");
-        MP_CHECK(test, status_col != std::string::npos);
-        MP_CHECK(test, value_column("CPU (server)", "2.4%") == status_col);
-        MP_CHECK(test, value_column("Memory (server)", "23.0 MiB") == status_col);
-        MP_CHECK(test, value_column("Worker capacity", "2 / 32 sessions") == status_col);
-        // Find the wrapped continuation of Worker capacity and verify it is
-        // indented to the same value column.
+        const auto pool_col = value_column(home, "Uptime", "00:02:32");
+        MP_CHECK(test, pool_col != std::string::npos);
+        MP_CHECK(test, value_column(home, "Workers", "2 connected") == pool_col);
+        MP_CHECK(test, value_column(home, "Endpoint", "127.0.0.1:41235") == pool_col);
+        MP_CHECK(test, value_column(home, "Node", "Synchronized") == pool_col);
+        MP_CHECK(test, value_column(home, "Persistence", "Healthy") == pool_col);
+        const auto perf_col = value_column(home, "Effective rate", "41.09 g/s");
+        MP_CHECK(test, perf_col != std::string::npos);
+        MP_CHECK(test, value_column(home, "Network rate", "2.1 G g/s") == perf_col);
+        MP_CHECK(test, value_column(home, "Difficulty", "1000000000") == perf_col);
+        MP_CHECK(test, value_column(home, "Time to find", "24.7 years") == perf_col);
+        MP_CHECK(test, value_column(home, "Height", "16276122") == perf_col);
+        const auto home80 = strip_ansi(render_panel('H', snapshot, ascii_options(80)));
+        const auto workers_col = value_column(home80, "Workers", "2 connected");
+        MP_CHECK(test, workers_col != std::string::npos);
         std::size_t start = 0;
-        bool saw_worker = false;
-        while (start <= home.size()) {
-            const auto end = home.find('\n', start);
-            const auto line = home.substr(
+        bool saw_worker_names = false;
+        while (start <= home80.size()) {
+            const auto end = home80.find('\n', start);
+            const auto line = home80.substr(
                 start, end == std::string::npos ? std::string::npos : end - start);
-            if (line.find("Worker capacity") != std::string::npos) saw_worker = true;
-            else if (saw_worker && line.find("connections") != std::string::npos) {
+            if (line.find("Miners") != std::string::npos) saw_worker_names = true;
+            else if (saw_worker_names && line.find("cpu-ref-b.1") != std::string::npos) {
                 const auto first = line.find_first_not_of(' ');
-                MP_CHECK(test, first == status_col);
-                saw_worker = false;
+                MP_CHECK(test, first == workers_col);
                 break;
             }
             if (end == std::string::npos) break;
@@ -244,48 +411,213 @@ int main(int argc, char** argv) {
         const auto mainnet_overview =
             strip_ansi(render_panel('H', mainnet, ascii_options(80)));
         MP_CHECK(test, mainnet_overview.find("MAINNET") != std::string::npos);
-        MP_CHECK(test, mainnet_overview.find("self-hosted mainnet solo pool") !=
-                           std::string::npos);
+        MP_CHECK(test, count_occurrences(mainnet_overview, "MAINNET") == 1);
+        const auto mainnet_summary =
+            strip_ansi(render_summary(mainnet, ascii_options(100)));
+        MP_CHECK(test, mainnet_summary.find("MAINNET") != std::string::npos);
+        MP_CHECK(test, count_occurrences(mainnet_summary, "MAINNET") == 1);
+        MP_CHECK(test, count_occurrences(mainnet_banner, "MAINNET") == 1);
         const auto mainnet_blocks =
             strip_ansi(render_panel('B', mainnet, ascii_options(80)));
-        MP_CHECK(test, mainnet_blocks.find("MAINNET lifecycle") != std::string::npos);
+        MP_CHECK(test, mainnet_blocks.find("MAINNET") != std::string::npos);
         MP_CHECK(test, mainnet_blocks.find("MOCK") == std::string::npos);
     }
 
+    // MP-MOCHA-012 compact home: four clean groups, concise fields, adaptive
+    // columns and critical state visibility without engineering details.
+    {
+        const auto home100 = strip_ansi(render_summary(snapshot, ascii_options(100)));
+        const auto home60 = strip_ansi(render_summary(snapshot, ascii_options(60)));
+        const auto home120 = strip_ansi(render_summary(snapshot, ascii_options(120)));
+        MP_CHECK(test, line_contains_both(home100, "Pool", "Performance"));
+        MP_CHECK(test, line_contains_both(home120, "Pool", "Performance"));
+        MP_CHECK(test, !line_contains_both(home60, "Pool", "Performance"));
+        for (const auto* text : {&home100, &home60, &home120}) {
+            MP_CHECK(test, text->find("Pool") != std::string::npos);
+            MP_CHECK(test, text->find("Performance") != std::string::npos);
+            MP_CHECK(test, text->find("Shares") != std::string::npos);
+            MP_CHECK(test, text->find("Blocks") != std::string::npos);
+            MP_CHECK(test, text->find("Effective rate") != std::string::npos);
+            MP_CHECK(test, text->find("Network rate") != std::string::npos);
+            MP_CHECK(test, text->find("Difficulty") != std::string::npos);
+            MP_CHECK(test, text->find("Time to find") != std::string::npos);
+            MP_CHECK(test, text->find("Height") != std::string::npos);
+            MP_CHECK(test, text->find("Accepted") != std::string::npos);
+            MP_CHECK(test, text->find("Rejected") != std::string::npos);
+            MP_CHECK(test, text->find("Stale") != std::string::npos);
+            MP_CHECK(test, text->find("2.0%") != std::string::npos);
+            MP_CHECK(test, text->find("Workers") != std::string::npos);
+            MP_CHECK(test, text->find("Confirmed") != std::string::npos);
+            MP_CHECK(test, text->find("Matured") != std::string::npos);
+            MP_CHECK(test, text->find("Orphaned") != std::string::npos);
+            MP_CHECK(test, text->find("Node") != std::string::npos);
+            MP_CHECK(test, text->find("Persistence") != std::string::npos);
+            MP_CHECK(test, text->find("Uptime") != std::string::npos);
+            MP_CHECK(test, text->find("Running") != std::string::npos);
+            MP_CHECK(test, text->find("Miner throughput") == std::string::npos);
+            MP_CHECK(test, text->find("Rate source") == std::string::npos);
+            MP_CHECK(test, text->find("CPU") == std::string::npos);
+            MP_CHECK(test, text->find("Capacity") == std::string::npos);
+            MP_CHECK(test, text->find("Jobs") == std::string::npos);
+            MP_CHECK(test, text->find("Template") == std::string::npos);
+            MP_CHECK(test, text->find("Telemetry") == std::string::npos);
+            MP_CHECK(test, text->find("Recovery") == std::string::npos);
+        }
+        PoolTelemetrySnapshot rolling = snapshot;
+        rolling.rolling_graphrate_average = 12.5;
+        const auto rolling_home =
+            strip_ansi(render_summary(rolling, ascii_options(100)));
+        MP_CHECK(test, rolling_home.find("12.50 g/s") != std::string::npos);
+
+        PoolTelemetrySnapshot paused = snapshot;
+        paused.pool.mining_paused = true;
+        paused.pool.mining_pause_reason = "candidate ledger backpressure";
+        const auto paused_home =
+            strip_ansi(render_summary(paused, ascii_options(100)));
+        MP_CHECK(test, paused_home.find("PAUSED") != std::string::npos);
+        MP_CHECK(test, paused_home.find("candidate ledger backpressure") !=
+                           std::string::npos);
+        const auto paused_overview =
+            strip_ansi(render_panel('H', paused, ascii_options(100)));
+        MP_CHECK(test, paused_overview.find("PAUSED") != std::string::npos);
+        MP_CHECK(test, paused_overview.find("candidate ledger backpressure") !=
+                           std::string::npos);
+
+        PoolTelemetrySnapshot recovering = snapshot;
+        recovering.status = "recovering";
+        recovering.daemon.reconnecting = true;
+        recovering.daemon.state = "reconnecting";
+        recovering.daemon.last_error = "rpc timeout";
+        const auto recovering_home =
+            strip_ansi(render_summary(recovering, ascii_options(100)));
+        MP_CHECK(test, recovering_home.find("RECOVERING") != std::string::npos);
+        MP_CHECK(test, recovering_home.find("rpc timeout") != std::string::npos);
+
+        // Historical persistence recovery stays out of the compact overview
+        // but remains available in detailed mode and never overrides status.
+        PoolTelemetrySnapshot historical = snapshot;
+        historical.status = "recovered_from_crash";
+        historical.process_active = true;
+        historical.persistence.enabled = true;
+        historical.persistence.healthy = true;
+        historical.persistence.recovery_status = 2;
+        const auto historical_home =
+            strip_ansi(render_summary(historical, ascii_options(100)));
+        MP_CHECK(test, historical_home.find("RECOVERING") == std::string::npos);
+        MP_CHECK(test, historical_home.find("Running") != std::string::npos);
+        MP_CHECK(test, historical_home.find("recovered from crash") ==
+                           std::string::npos);
+        Options home_detailed = ascii_options(100);
+        home_detailed.compact = false;
+        home_detailed.verbosity = 2;
+        const auto historical_detailed =
+            strip_ansi(render_panel('H', historical, home_detailed));
+        MP_CHECK(test, historical_detailed.find("RECOVERING") == std::string::npos);
+        MP_CHECK(test, historical_detailed.find("recovered from crash") !=
+                           std::string::npos);
+        MP_CHECK(test, historical_detailed.find("(historical)") != std::string::npos);
+
+        PoolTelemetrySnapshot historical_stopped = historical;
+        historical_stopped.process_active = false;
+        historical_stopped.status = "stopped";
+        const auto historical_stopped_home =
+            strip_ansi(render_summary(historical_stopped, ascii_options(100)));
+        MP_CHECK(test, historical_stopped_home.find("RECOVERING") == std::string::npos);
+        MP_CHECK(test, historical_stopped_home.find("Stopped") != std::string::npos);
+
+        PoolTelemetrySnapshot unavailable = snapshot;
+        unavailable.estimated_graphrate_average = 0.0;
+        unavailable.rolling_graphrate_average.reset();
+        unavailable.network.difficulty.clear();
+        unavailable.process.cpu_percent.reset();
+        unavailable.process.resident_bytes.reset();
+        unavailable.daemon.present = false;
+        unavailable.persistence.enabled = false;
+        const auto unavailable_home =
+            strip_ansi(render_summary(unavailable, ascii_options(100)));
+        MP_CHECK(test, unavailable_home.find("N/A") != std::string::npos);
+        MP_CHECK(test, unavailable_home.find("0.00 g/s") == std::string::npos);
+        MP_CHECK(test, unavailable_home.find("Disabled") != std::string::npos);
+        MP_CHECK(test, unavailable_home.find("N/A (disabled, ephemeral)") ==
+                           std::string::npos);
+        MP_CHECK(test, unavailable_home.find("Miner throughput") == std::string::npos);
+        MP_CHECK(test, unavailable_home.find("N/A (not measured)") == std::string::npos);
+    }
+
     const auto shares = strip_ansi(render_panel('S', snapshot, ascii_options(60)));
+    MP_CHECK(test, shares.find("Accepted") != std::string::npos);
+    MP_CHECK(test, shares.find("Rejected") != std::string::npos);
+    MP_CHECK(test, shares.find("Stale") != std::string::npos);
+    MP_CHECK(test, shares.find("2.0%") != std::string::npos);
+    MP_CHECK(test, shares.find("Acceptance") != std::string::npos);
+    MP_CHECK(test, shares.find("97.0%") != std::string::npos);
     MP_CHECK(test, shares.find("Connected miners") != std::string::npos);
+    MP_CHECK(test, shares.find("Worker") != std::string::npos);
+    MP_CHECK(test, shares.find("Connected") != std::string::npos);
+    MP_CHECK(test, shares.find("Rate") != std::string::npos);
+    MP_CHECK(test, shares.find("A/R/S") != std::string::npos);
     MP_CHECK(test, shares.find("cpu-ref-a.1") != std::string::npos);
     MP_CHECK(test, shares.find("cpu-ref-b.1") != std::string::npos);
-    MP_CHECK(test, shares.find("Acceptance") != std::string::npos);
+    MP_CHECK(test, shares.find("00:02:32") != std::string::npos);
+    MP_CHECK(test, shares.find("112/1/2") != std::string::npos);
+    MP_CHECK(test, shares.find("Network RTT") == std::string::npos);
     MP_CHECK(test, shares.find("Server p95") != std::string::npos);
-    MP_CHECK(test, shares.find("980.0 us") != std::string::npos);
-    MP_CHECK(test, shares.find("Network RTT") != std::string::npos);
-    MP_CHECK(test, shares.find("N/A") != std::string::npos);
-    MP_CHECK(test, shares.find("last activity 1.2 s ago") != std::string::npos);
-    MP_CHECK(test, shares.find("pool-verified") != std::string::npos);
+    MP_CHECK(test, shares.find("Predecessor") == std::string::npos);
+    MP_CHECK(test, shares.find("Duplicate") == std::string::npos);
+    MP_CHECK(test, shares.find("last activity") == std::string::npos);
+    MP_CHECK(test, shares.find("pool-verified") == std::string::npos);
 
-    // MP-009R2: default compact block history is a single-row-per-block table
-    // with live/archived confirmation labels; detailed mode retains expanded info.
+    Options shares_detailed = ascii_options(80);
+    shares_detailed.compact = false;
+    shares_detailed.verbosity = 2;
+    const auto detailed_shares =
+        strip_ansi(render_panel('S', snapshot, shares_detailed));
+    MP_CHECK(test, detailed_shares.find("Duplicate") != std::string::npos);
+    MP_CHECK(test, detailed_shares.find("Mismatched") != std::string::npos);
+    MP_CHECK(test, detailed_shares.find("Predecessor") != std::string::npos);
+    MP_CHECK(test, detailed_shares.find("Server p95") != std::string::npos);
+    MP_CHECK(test, detailed_shares.find("980.0 us") != std::string::npos);
+    MP_CHECK(test, detailed_shares.find("Session 11") != std::string::npos);
+    MP_CHECK(test, detailed_shares.find("difficulty 1") != std::string::npos);
+    MP_CHECK(test, detailed_shares.find("last activity") != std::string::npos ||
+                       detailed_shares.find("Activity") != std::string::npos);
+    MP_CHECK(test, detailed_shares.find("48 jobs") != std::string::npos);
+    MP_CHECK(test, detailed_shares.find("Network RTT") == std::string::npos);
+
+    PoolTelemetrySnapshot share_errors = snapshot;
+    share_errors.pool.transport_errors = 2;
+    share_errors.pool.protocol_errors = 1;
+    share_errors.pool.queue_saturation = 1;
+    const auto share_error_panel =
+        strip_ansi(render_panel('S', share_errors, ascii_options(80)));
+    MP_CHECK(test, share_error_panel.find("Warning") != std::string::npos);
+    MP_CHECK(test, share_error_panel.find("transport errors") != std::string::npos);
+    MP_CHECK(test, share_error_panel.find("protocol errors") != std::string::npos);
+    MP_CHECK(test, share_error_panel.find("queue saturation") != std::string::npos);
+
+    // MP-MOCHA-012 compact block history: full height, status, meaningful
+    // confirmations and time only; hashes and provenance stay in detailed mode.
     const auto blocks = strip_ansi(render_panel('B', snapshot, ascii_options(60)));
     MP_CHECK(test, blocks.find("MOCK") != std::string::npos);
-    MP_CHECK(test, blocks.find("confirmed") != std::string::npos);
-    MP_CHECK(test, blocks.find("Accepted") != std::string::npos);
-    MP_CHECK(test, blocks.find("daemon-accepted") != std::string::npos);
-    MP_CHECK(test, blocks.find("lifetime / 1 live") != std::string::npos);
+    MP_CHECK(test, blocks.find("Confirmed") != std::string::npos);
+    MP_CHECK(test, blocks.find("Matured") != std::string::npos);
+    MP_CHECK(test, blocks.find("Orphaned") != std::string::npos);
     MP_CHECK(test, blocks.find("Block history") != std::string::npos);
-    MP_CHECK(test, blocks.find("1 / 1 - showing") != std::string::npos);
     MP_CHECK(test, blocks.find("Height") != std::string::npos);
-    MP_CHECK(test, blocks.find("State") != std::string::npos);
-    MP_CHECK(test, blocks.find("Conf L/A") != std::string::npos);
-    MP_CHECK(test, blocks.find("Hash") != std::string::npos);
-    MP_CHECK(test, blocks.find("Time (UTC)") != std::string::npos);
-    MP_CHECK(test, blocks.find("fc5cc39955a0") != std::string::npos);
-    MP_CHECK(test, blocks.find("L1") != std::string::npos);
-    MP_CHECK(test, blocks.find("A0") != std::string::npos);
-    MP_CHECK(test, blocks.find("Legend") != std::string::npos);
-    MP_CHECK(test, blocks.find("L live, A archived") != std::string::npos);
+    MP_CHECK(test, blocks.find("Status") != std::string::npos);
+    MP_CHECK(test, blocks.find("Confirmations") != std::string::npos);
+    MP_CHECK(test, blocks.find("Time") != std::string::npos);
+    MP_CHECK(test, blocks.find("73") != std::string::npos);
+    MP_CHECK(test, blocks.find("72") != std::string::npos);
+    MP_CHECK(test, blocks.find("confirmed") != std::string::npos);
     MP_CHECK(test, blocks.find("orphaned") != std::string::npos);
-    MP_CHECK(test, blocks.find("Unknown") != std::string::npos);
+    MP_CHECK(test, blocks.find("Hash") == std::string::npos);
+    MP_CHECK(test, blocks.find("Legend") == std::string::npos);
+    MP_CHECK(test, blocks.find("Conf L/A") == std::string::npos);
+    MP_CHECK(test, blocks.find("A0") == std::string::npos);
+    MP_CHECK(test, blocks.find("Candidates") == std::string::npos);
+    MP_CHECK(test, blocks.find("Attempts") == std::string::npos);
+    MP_CHECK(test, blocks.find("daemon-accepted") == std::string::npos);
 
     Options detailed_options = ascii_options(60);
     detailed_options.compact = false;
@@ -297,6 +629,8 @@ int main(int argc, char** argv) {
     MP_CHECK(test, detailed_blocks.find("live 1 (chain 74)") != std::string::npos);
     MP_CHECK(test, detailed_blocks.find("archived 0 (chain 73)") != std::string::npos);
     MP_CHECK(test, detailed_blocks.find("Attempts") != std::string::npos);
+    MP_CHECK(test, detailed_blocks.find("Hash") != std::string::npos);
+    MP_CHECK(test, detailed_blocks.find("Candidates") != std::string::npos);
 
     // Pagination: ten most-recent entries by default, next page holds the rest.
     PoolTelemetrySnapshot many = snapshot;
@@ -312,23 +646,23 @@ int main(int argc, char** argv) {
         many.blocks.candidates.push_back(record);
     }
     const auto page1 = strip_ansi(render_panel('B', many, ascii_options(60)));
-    MP_CHECK(test, page1.find("1 / 2 - showing") != std::string::npos);
-    MP_CHECK(test, page1.find("showing 1-10 of 12") != std::string::npos);
+    MP_CHECK(test, page1.find("Page") != std::string::npos);
+    MP_CHECK(test, page1.find("1 / 2") != std::string::npos);
+    MP_CHECK(test, page1.find("[ ] navigate") != std::string::npos);
     MP_CHECK(test, page1.find("1012") != std::string::npos);
     MP_CHECK(test, page1.find("1003") != std::string::npos);
     MP_CHECK(test, page1.find("1002") == std::string::npos);
     MP_CHECK(test, page1.find("1001") == std::string::npos);
-    MP_CHECK(test, page1.find("Paging") != std::string::npos);
-    MP_CHECK(test, page1.find("[ previous  ] next") != std::string::npos);
+    MP_CHECK(test, page1.find("showing") == std::string::npos);
+    MP_CHECK(test, page1.find("A3") == std::string::npos);
     RenderState page2_state;
     page2_state.blocks_page = 1;
     const auto page2 = strip_ansi(render_panel('B', many, ascii_options(60), page2_state));
-    MP_CHECK(test, page2.find("2 / 2 - showing") != std::string::npos);
-    MP_CHECK(test, page2.find("showing 11-12 of 12") != std::string::npos);
+    MP_CHECK(test, page2.find("2 / 2") != std::string::npos);
     MP_CHECK(test, page2.find("1002") != std::string::npos);
     MP_CHECK(test, page2.find("1001") != std::string::npos);
-    MP_CHECK(test, page2.find("A3") != std::string::npos);
     MP_CHECK(test, page2.find("1012") == std::string::npos);
+    MP_CHECK(test, page2.find("A3") == std::string::npos);
     const auto page2_detailed = strip_ansi(
         render_panel('B', many, detailed_options, page2_state));
     MP_CHECK(test, page2_detailed.find("archived 3") != std::string::npos);
@@ -340,54 +674,133 @@ int main(int argc, char** argv) {
             const auto narrow_blocks =
                 strip_ansi(render_panel('B', many, options, page2_state));
             MP_CHECK(test, !contains_line_wider_than(narrow_blocks, width));
+            MP_CHECK(test, narrow_blocks.find("1002") != std::string::npos);
+            MP_CHECK(test, narrow_blocks.find("1001") != std::string::npos);
         }
     }
 
     const auto network = strip_ansi(render_panel('N', snapshot, ascii_options(80)));
-    MP_CHECK(test, network.find("ready") != std::string::npos);
+    MP_CHECK(test, network.find("Node") != std::string::npos);
+    MP_CHECK(test, network.find("Network") != std::string::npos);
+    MP_CHECK(test, network.find("Status") != std::string::npos);
     MP_CHECK(test, network.find("Synchronized") != std::string::npos);
-    MP_CHECK(test, network.find("1000000000") != std::string::npos);
+    MP_CHECK(test, network.find("RPC latency") != std::string::npos);
+    MP_CHECK(test, network.find("4.2 ms") != std::string::npos);
     MP_CHECK(test, network.find("Height") != std::string::npos);
-    MP_CHECK(test, network.find("Est. net rate") != std::string::npos);
-    MP_CHECK(test, network.find("66.7 M g/s") != std::string::npos);
-    MP_CHECK(test, network.find("Time to block") != std::string::npos);
+    MP_CHECK(test, network.find("16276122") != std::string::npos);
+    MP_CHECK(test, network.find("Difficulty") != std::string::npos);
+    MP_CHECK(test, network.find("1000000000") != std::string::npos);
+    MP_CHECK(test, network.find("Network rate") != std::string::npos);
+    MP_CHECK(test, network.find("2.1 G g/s") != std::string::npos);
+    MP_CHECK(test, network.find("Time to find") != std::string::npos);
     MP_CHECK(test, network.find("24.7 years") != std::string::npos);
-    MP_CHECK(test, network.find("Rate basis") != std::string::npos);
+    MP_CHECK(test, network.find("Rate basis") == std::string::npos);
+    MP_CHECK(test, network.find("Template") == std::string::npos);
+    MP_CHECK(test, network.find("mock_rpc_bridge") == std::string::npos);
+    MP_CHECK(test, network.find("Reorgs") == std::string::npos);
+    MP_CHECK(test, network.find("Nettype") == std::string::npos);
+
+    Options network_detailed = ascii_options(80);
+    network_detailed.compact = false;
+    network_detailed.verbosity = 2;
+    const auto detailed_network =
+        strip_ansi(render_panel('N', snapshot, network_detailed));
+    MP_CHECK(test, detailed_network.find("Rate basis") != std::string::npos);
+    MP_CHECK(test, detailed_network.find("Template") != std::string::npos);
+    MP_CHECK(test, detailed_network.find("mock_rpc_bridge") == std::string::npos);
+    MP_CHECK(test, detailed_network.find("Mock RPC") != std::string::npos);
+    MP_CHECK(test, detailed_network.find("Reorgs") != std::string::npos);
+    MP_CHECK(test, detailed_network.find("Timeouts/errors") != std::string::npos);
+
+    PoolTelemetrySnapshot daemon_error = snapshot;
+    daemon_error.daemon.connected = false;
+    daemon_error.daemon.synchronized = false;
+    daemon_error.daemon.last_error = "rpc timeout";
+    const auto node_error =
+        strip_ansi(render_panel('N', daemon_error, ascii_options(80)));
+    MP_CHECK(test, node_error.find("Disconnected") != std::string::npos);
+    MP_CHECK(test, node_error.find("Last error") != std::string::npos);
+    MP_CHECK(test, node_error.find("rpc timeout") != std::string::npos);
+
     PoolTelemetrySnapshot no_difficulty = snapshot;
     no_difficulty.network.difficulty.clear();
     const auto network_missing = strip_ansi(
         render_panel('N', no_difficulty, ascii_options(80)));
-    MP_CHECK(test, network_missing.find("N/A (difficulty unavailable)") !=
+    MP_CHECK(test, network_missing.find("N/A (difficulty unavailable)") ==
                      std::string::npos);
+    MP_CHECK(test, network_missing.find("Network rate") == std::string::npos);
+    MP_CHECK(test, network_missing.find("Difficulty") == std::string::npos);
     PoolTelemetrySnapshot no_pool_rate = snapshot;
     no_pool_rate.estimated_graphrate_average = 0.0;
     const auto network_no_rate = strip_ansi(
         render_panel('N', no_pool_rate, ascii_options(80)));
-    MP_CHECK(test, network_no_rate.find("N/A (pool graph rate unavailable)") !=
+    MP_CHECK(test, network_no_rate.find("N/A (pool graph rate unavailable)") ==
                      std::string::npos);
+    MP_CHECK(test, network_no_rate.find("Time to find") == std::string::npos);
     PoolTelemetrySnapshot bad_difficulty = snapshot;
     bad_difficulty.network.difficulty = "not-a-number";
     const auto network_bad = strip_ansi(
         render_panel('N', bad_difficulty, ascii_options(80)));
-    MP_CHECK(test, network_bad.find("N/A (difficulty unavailable)") !=
+    MP_CHECK(test, network_bad.find("N/A (difficulty unavailable)") ==
                      std::string::npos);
+    MP_CHECK(test, network_bad.find("Network rate") == std::string::npos);
 
     const auto storage = strip_ansi(render_panel('P', snapshot, ascii_options(80)));
-    MP_CHECK(test, storage.find("healthy") != std::string::npos);
-    MP_CHECK(test, storage.find("v5") != std::string::npos);
-    MP_CHECK(test, storage.find("Schema") != std::string::npos);
-    MP_CHECK(test, storage.find("Database size") != std::string::npos);
+    MP_CHECK(test, storage.find("Healthy") != std::string::npos);
+    MP_CHECK(test, storage.find("Candidates") != std::string::npos);
+    MP_CHECK(test, storage.find("Database") != std::string::npos);
     MP_CHECK(test, storage.find("96.0 KiB") != std::string::npos);
-    MP_CHECK(test, storage.find("WAL size") != std::string::npos);
-    MP_CHECK(test, storage.find("4.0 KiB") != std::string::npos);
-    MP_CHECK(test, storage.find("Recovery status") != std::string::npos);
-    MP_CHECK(test, storage.find("Integrity") != std::string::npos);
+    MP_CHECK(test, storage.find("Schema") == std::string::npos);
+    MP_CHECK(test, storage.find("WAL") == std::string::npos);
+    MP_CHECK(test, storage.find("Commit p99") == std::string::npos);
+    MP_CHECK(test, storage.find("Nonce epoch") == std::string::npos);
+    MP_CHECK(test, storage.find("Queues") == std::string::npos);
+    MP_CHECK(test, storage.find("Recovery history") == std::string::npos);
+
+    Options persistence_detailed = ascii_options(80);
+    persistence_detailed.compact = false;
+    persistence_detailed.verbosity = 2;
+    const auto detailed_storage =
+        strip_ansi(render_panel('P', snapshot, persistence_detailed));
+    MP_CHECK(test, detailed_storage.find("Schema") != std::string::npos);
+    MP_CHECK(test, detailed_storage.find("v5") != std::string::npos);
+    MP_CHECK(test, detailed_storage.find("WAL") != std::string::npos);
+    MP_CHECK(test, detailed_storage.find("4.0 KiB") != std::string::npos);
+    MP_CHECK(test, detailed_storage.find("Recovery history") != std::string::npos);
+    MP_CHECK(test, detailed_storage.find("Integrity") != std::string::npos);
+    MP_CHECK(test, detailed_storage.find("Commit p99") != std::string::npos);
+    MP_CHECK(test, detailed_storage.find("Nonce epoch") != std::string::npos);
+
+    PoolTelemetrySnapshot storage_error = snapshot;
+    storage_error.persistence.healthy = false;
+    storage_error.persistence.commit_errors = 2;
+    storage_error.persistence.recovery_status = 3;
+    storage_error.persistence.storage_saturated_latch = true;
+    storage_error.persistence.last_integrity_check_ok = false;
+    storage_error.persistence.mining_pause_reason = "storage saturated";
+    const auto storage_error_panel =
+        strip_ansi(render_panel('P', storage_error, ascii_options(80)));
+    MP_CHECK(test, storage_error_panel.find("UNHEALTHY") != std::string::npos);
+    MP_CHECK(test, storage_error_panel.find("Commit errors") != std::string::npos);
+    MP_CHECK(test, storage_error_panel.find("LATCHED") != std::string::npos);
+    MP_CHECK(test, storage_error_panel.find("database_corrupt") != std::string::npos);
+    MP_CHECK(test, storage_error_panel.find("check failed") != std::string::npos);
+    MP_CHECK(test, storage_error_panel.find("storage saturated") != std::string::npos);
+
+    PoolTelemetrySnapshot storage_disabled = snapshot;
+    storage_disabled.persistence.enabled = false;
+    const auto disabled_storage =
+        strip_ansi(render_panel('P', storage_disabled, ascii_options(80)));
+    MP_CHECK(test, disabled_storage.find("Disabled") != std::string::npos);
+    MP_CHECK(test, disabled_storage.find("N/A (disabled") == std::string::npos);
 
     const auto help = strip_ansi(render_panel('?', snapshot, ascii_options(80)));
     for (const char key : {'H', 'S', 'B', 'N', 'P', 'A', 'J', 'V', 'C', 'Q', '?'})
         MP_CHECK(test, help.find(std::string(1, key)) != std::string::npos);
-    MP_CHECK(test, help.find("pool keeps running") != std::string::npos);
-    MP_CHECK(test, help.find("Block history previous / next page") != std::string::npos);
+    MP_CHECK(test, help.find("integrated launch") != std::string::npos);
+    MP_CHECK(test, help.find("Standalone monitor") != std::string::npos);
+    MP_CHECK(test, help.find("never stops the pool") != std::string::npos);
+    MP_CHECK(test, help.find("Worker / block pages") != std::string::npos);
 
     const auto wide_overview = strip_ansi(render_panel('H', snapshot, ascii_options(100)));
     const auto narrow_overview = strip_ansi(render_panel('H', snapshot, ascii_options(40)));
@@ -429,6 +842,248 @@ int main(int argc, char** argv) {
     for (const auto& line : loud_lines) loud_joined += line + "\n";
     MP_CHECK(test, loud_joined.find("ACCEPT") != std::string::npos);
     MP_CHECK(test, loud_joined.find(" JOB ") != std::string::npos);
+
+    // Match the miner's actual SGR spans, label width and Unicode separator.
+    Options rich = loud_options;
+    rich.color = true;
+    rich.unicode = true;
+    EventTracker rich_tracker;
+    rich_tracker.prime(snapshot);
+    const auto rich_lines = rich_tracker.diff(changed, rich, "12:00:00");
+    std::string rich_events;
+    for (const auto& line : rich_lines) rich_events += line + "\n";
+    MP_CHECK(test, rich_events.find("\033[38;2;147;153;178m12:00:00\033[0m  "
+                                    "\033[38;2;166;227;161mACCEPT\033[0m    "
+                                    "\033[38;2;147;153;178m#197\033[0m"
+                                    "\033[38;2;69;71;90m \u00b7 \033[0m"
+                                    "\033[38;2;166;227;161mpool-verified\033[0m") != std::string::npos);
+    MP_CHECK(test, rich_events.find("\033[38;2;243;139;168mREJECT\033[0m") != std::string::npos);
+    MP_CHECK(test, rich_events.find("\033[38;2;203;166;247mBLOCK\033[0m") != std::string::npos);
+    MP_CHECK(test, rich_events.find("\033[38;2;243;139;168mPersistence UNHEALTHY\033[0m") != std::string::npos);
+    MP_CHECK(test, rich_events.find("confirmed confirmations") == std::string::npos);
+    MP_CHECK(test, render_event("12:00:00", "WATCH", "Stale", EventTone::warning, rich) ==
+        "\033[38;2;147;153;178m12:00:00\033[0m  "
+        "\033[38;2;249;226;175mWATCH\033[0m     "
+        "\033[38;2;249;226;175mStale\033[0m");
+    // Candidate lifecycle details come from the existing snapshot, including admission age and retries.
+    PoolTelemetrySnapshot block_change = snapshot;
+    auto& candidate = block_change.blocks.candidates.front();
+    candidate.state = "submission_attempted";
+    candidate.confirmations = 0;
+    candidate.submission_attempts = 2;
+    candidate.discovered_unix_ms = block_change.generated_unix_ms - 80000;
+    EventTracker block_tracker;
+    block_tracker.prime(snapshot);
+    const auto attempt = block_tracker.diff(block_change, rich, "12:00:01");
+    MP_CHECK(test, attempt.size() == 1);
+    MP_CHECK(test, attempt[0].find("Submit attempted") != std::string::npos);
+    MP_CHECK(test, strip_ansi(attempt[0]).find("0 conf.") == std::string::npos);
+    MP_CHECK(test, strip_ansi(attempt[0]).find("fc5cc399\u2026") != std::string::npos);
+    MP_CHECK(test, strip_ansi(attempt[0]).find("1 retry") != std::string::npos);
+    candidate.submission_attempts = 3;
+    const auto retry = block_tracker.diff(block_change, rich, "12:00:02");
+    MP_CHECK(test, retry.size() == 1);
+    MP_CHECK(test, strip_ansi(retry[0]).find("2 retries") != std::string::npos);
+    candidate.state = "confirmed";
+    candidate.confirmations = 1;
+    const auto confirmed = block_tracker.diff(block_change, rich, "12:00:03");
+    MP_CHECK(test, confirmed.size() == 1);
+    MP_CHECK(test, confirmed[0].find("\033[38;2;166;227;161m\u2713 1 confirmation\033[0m") != std::string::npos);
+    MP_CHECK(test, strip_ansi(confirmed[0]).find("1 confirmation") != std::string::npos);
+    MP_CHECK(test, strip_ansi(confirmed[0]).find("\u2713 Confirmed") == std::string::npos);
+    MP_CHECK(test, strip_ansi(confirmed[0]).find("age") != std::string::npos);
+    MP_CHECK(test, block_tracker.diff(block_change, rich, "12:00:04").empty());
+    candidate.archived = true;
+    candidate.submission_attempts = 0;
+    MP_CHECK(test, block_tracker.diff(block_change, rich, "12:00:05").empty());
+
+    // A network height change alone never produces a locally mined block event.
+    EventTracker network_only;
+    network_only.prime(snapshot);
+    auto new_tip = snapshot;
+    new_tip.network.height = snapshot.network.height.value_or(0) + 1;
+    MP_CHECK(test, network_only.diff(new_tip, rich, "12:00:06").empty());
+
+    auto transition = snapshot;
+    auto& record = transition.blocks.candidates.front();
+    record.state = "matured";
+    record.matured = true;
+    EventTracker lifecycle;
+    lifecycle.prime(transition);
+    record.state = "confirmed";
+    record.matured = false;
+    const auto revoked = lifecycle.diff(transition, rich, "12:00:07");
+    MP_CHECK(test, revoked.size() == 1);
+    MP_CHECK(test, revoked[0].find("\033[38;2;249;226;175mMaturity revoked\033[0m") != std::string::npos);
+    record.state = "orphaned";
+    lifecycle.diff(transition, rich, "12:00:08");
+    record.state = "confirmed";
+    record.discovered_unix_ms.reset();
+    record.block_hash.clear();
+    record.submission_attempts = 0;
+    const auto restored = lifecycle.diff(transition, rich, "12:00:09");
+    MP_CHECK(test, restored.size() == 1);
+    MP_CHECK(test, restored[0].find("\033[38;2;166;227;161m\u2713 Restored \u00b7 1 conf.\033[0m") != std::string::npos);
+    MP_CHECK(test, strip_ansi(restored[0]).find("age ") == std::string::npos);
+    MP_CHECK(test, strip_ansi(restored[0]).find("retry") == std::string::npos);
+
+    // Block cells retain their visible positions across lifecycle and missing values.
+    for (const unsigned width : {80u, 100u}) {
+        Options aligned = rich;
+        aligned.width = width;
+        auto next = snapshot;
+        auto& block = next.blocks.candidates.front();
+        EventTracker alignment;
+        alignment.prime(next);
+        const auto column = [](std::string_view line, std::string_view value) {
+            const auto offset = line.find(value);
+            if (offset == std::string_view::npos) return std::string_view::npos;
+            std::size_t cells = 0;
+            for (std::size_t i = 0; i < offset; ++i)
+                if ((static_cast<unsigned char>(line[i]) & 0xc0) != 0x80) ++cells;
+            return cells;
+        };
+        const std::string hash_token = width == 100 ?
+            "fc5cc39955a03731126ffe503\u2026" : "fc5cc399\u2026";
+        std::size_t outcome_column = 0, hash_column = 0, age_column = 0;
+        for (const auto state : {"accepted", "confirmed", "matured", "rejected"}) {
+            block.state = state;
+            block.confirmations = block.state == "confirmed" ? 1 : block.state == "matured" ? 60 : 0;
+            block.submission_attempts = block.state == "accepted" ? 1 : 2;
+            const auto event = alignment.diff(next, aligned, "12:00:00");
+            MP_CHECK(test, event.size() == 1);
+            const auto line = strip_ansi(event.front());
+            MP_CHECK(test, line.find('\n') == std::string::npos);
+            MP_CHECK(test, !contains_line_wider_than(line, width));
+            const std::string expected_outcome =
+                block.state == std::string("accepted") ? "Daemon accepted" :
+                block.state == std::string("confirmed") ? "\u2713 1 confirmation" :
+                block.state == std::string("matured") ? "\u2713 Matured \u00b7 60 conf." :
+                "Daemon rejected";
+            const auto outcome = column(line, expected_outcome);
+            const auto hash = column(line, hash_token);
+            const auto age = column(line, "age ");
+            MP_CHECK(test, outcome != std::string_view::npos &&
+                           hash != std::string_view::npos && age != std::string_view::npos);
+            if (block.state == std::string("accepted")) {
+                outcome_column = outcome;
+                hash_column = hash;
+                age_column = age;
+            }
+            MP_CHECK(test, outcome == outcome_column &&
+                           hash == hash_column && age == age_column);
+            MP_CHECK(test, hash_column - outcome_column == 22u);
+        }
+        MP_CHECK(test, display_width(hash_token) == (width == 100 ? 26u : 9u));
+
+        const auto check_confirmed = [&](std::uint64_t count, std::string_view expected) {
+            auto before = snapshot;
+            auto& before_block = before.blocks.candidates.front();
+            before_block.state = "accepted";
+            before_block.confirmations = 0;
+            before_block.submission_attempts = 1;
+            auto after = before;
+            auto& after_block = after.blocks.candidates.front();
+            after_block.state = "confirmed";
+            after_block.confirmations = count;
+            EventTracker count_tracker;
+            count_tracker.prime(before);
+            const auto event = count_tracker.diff(after, aligned, "12:00:00");
+            MP_CHECK(test, event.size() == 1);
+            const auto line = strip_ansi(event.front());
+            MP_CHECK(test, line.find(expected) != std::string::npos);
+            MP_CHECK(test, !contains_line_wider_than(line, width));
+            if (count == 0) {
+                MP_CHECK(test, line.find("\u2713 Confirmed") != std::string::npos);
+                MP_CHECK(test, line.find("confirmation") == std::string::npos);
+                MP_CHECK(test, line.find("0 conf") == std::string::npos);
+            } else {
+                MP_CHECK(test, line.find("\u2713 Confirmed") == std::string::npos);
+            }
+        };
+        check_confirmed(1u, "\u2713 1 confirmation");
+        check_confirmed(2u, "\u2713 2 confirmations");
+        check_confirmed(0u, "\u2713 Confirmed");
+
+        auto long_status = snapshot;
+        auto& status_block = long_status.blocks.candidates.front();
+        status_block.state = "submission_attempted";
+        status_block.confirmations = 0;
+        status_block.submission_attempts = 1;
+        EventTracker compact_tracker;
+        compact_tracker.prime(snapshot);
+        const auto compact_event = compact_tracker.diff(long_status, aligned, "12:00:00");
+        MP_CHECK(test, compact_event.size() == 1);
+        const auto compact_line = strip_ansi(compact_event.front());
+        MP_CHECK(test, compact_line.find("Submit attempted") != std::string::npos);
+        MP_CHECK(test, compact_line.find("Submission attempted") == std::string::npos);
+        MP_CHECK(test, !contains_line_wider_than(compact_line, width));
+
+        block.state = "accepted";
+        block.block_hash.clear();
+        const auto missing = strip_ansi(alignment.diff(next, aligned, "12:00:00").front());
+        MP_CHECK(test, column(missing, "age ") == age_column);
+
+        auto precise = snapshot;
+        auto& precise_block = precise.blocks.candidates.front();
+        EventTracker millis;
+        millis.prime(snapshot);
+        const auto check_ms = [&](std::uint64_t elapsed, std::string_view expected,
+                                  const char* state) {
+            precise_block.state = state;
+            precise_block.confirmations = 0;
+            precise_block.submission_attempts = 1;
+            precise_block.discovered_unix_ms = precise.generated_unix_ms - elapsed;
+            const auto event = millis.diff(precise, aligned, "12:00:00");
+            MP_CHECK(test, event.size() == 1);
+            const auto line = strip_ansi(event.front());
+            MP_CHECK(test, line.find(expected) != std::string::npos);
+            MP_CHECK(test, line.find("<1s") == std::string::npos);
+            MP_CHECK(test, !contains_line_wider_than(line, width));
+        };
+        check_ms(810u, "age 810ms", "submission_attempted");
+        check_ms(109u, "age 109ms", "accepted");
+    }
+
+    // Compact tables remain bounded and both worker pages are reachable.
+    PoolTelemetrySnapshot large = many;
+    large.workers.clear();
+    for (unsigned i = 0; i < 19; ++i) {
+        auto worker = snapshot.workers.front();
+        worker.login = "worker-" + std::to_string(100 + i);
+        large.workers.push_back(worker);
+    }
+    for (const unsigned width : {80u, 100u}) {
+        for (const char key : std::string("HSBNP?")) {
+            const auto panel = render_panel(key, large, ascii_options(width));
+            MP_CHECK(test, std::count(panel.begin(), panel.end(), '\n') <= (width == 80 ? 24 : 30));
+        }
+        RenderState worker_page;
+        worker_page.workers_page = 1;
+        const auto next = render_panel('S', large, ascii_options(width), worker_page);
+        MP_CHECK(test, next.find("worker-108") != std::string::npos);
+        MP_CHECK(test, next.find("worker-100") == std::string::npos);
+        MP_CHECK(test, next.find("2 / 3") != std::string::npos);
+    }
+
+    large.pool.transport_errors = 2;
+    large.pool.protocol_errors = 1;
+    large.pool.queue_saturation = 3;
+    large.blocks.reconciliation_errors = 1;
+    large.blocks.eligibility_failures = 1;
+    large.daemon.last_error = std::string(230, 'x');
+    large.persistence.healthy = false;
+    large.persistence.last_integrity_check_ok = false;
+    large.persistence.storage_saturated_latch = true;
+    large.persistence.commit_errors = 1;
+    large.persistence.mining_pause_reason = "storage is saturated";
+    RenderState unhealthy;
+    unhealthy.snapshot_stale = true;
+    unhealthy.snapshot_age_ms = 3000;
+    for (const char key : std::string("HSBNP")) {
+        const auto panel = render_panel(key, large, ascii_options(80), unhealthy);
+        MP_CHECK(test, std::count(panel.begin(), panel.end(), '\n') <= 24);
+    }
 
     // Setup wizard config loading, redaction and screens.
     ServerConfig wizard_config;

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 TST Swap MicroPool contributors
 #include "block_submission_test_support.hpp"
+#include "alternative_proof_fixture.hpp"
 #include "daemon_test_support.hpp"
 #include "test_support.hpp"
 
 #include "tst/micropool/block_submission.hpp"
+#include "tst/micropool/console.hpp"
 #include "tst/micropool/daemon_bridge.hpp"
 #include "tst/micropool/mock_chain.hpp"
 #include "tst/micropool/protocol.hpp"
@@ -13,7 +15,11 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -69,6 +75,17 @@ ServerConfig base_server_config(const Hash32& expected_hash) {
     return config;
 }
 
+bool parse_snapshot_file(const std::filesystem::path& path,
+                         PoolTelemetrySnapshot& snapshot) {
+    std::ifstream input(path, std::ios::binary);
+    if (!input) return false;
+    std::string text((std::istreambuf_iterator<char>(input)),
+                     std::istreambuf_iterator<char>());
+    if (text.empty()) return false;
+    std::string error;
+    return parse_pool_telemetry_json(text, snapshot, error);
+}
+
 DaemonBridgeConfig bridge_config_from(const ServerConfig& c) {
     DaemonBridgeConfig bridge;
     bridge.host = c.mock_rpc_host;
@@ -103,6 +120,7 @@ public:
 
     void start() {
         source_ = std::make_unique<DaemonTemplateSource>(bridge_config_from(config_));
+        source_raw_ = source_.get();
         sink_ = new MockCandidateSink(config_.max_candidate_sink_capacity);
         std::unique_ptr<CandidateSink> sink_owner(sink_);
         server_ = std::make_unique<Server>(
@@ -186,6 +204,7 @@ public:
         return wait_until([&] { return count_log(needle) >= count; }, timeout_ms);
     }
     std::uint32_t port() const { return port_; }
+    DaemonTemplateSource& source() { return *source_raw_; }
 
 private:
     struct LogEntry {
@@ -195,6 +214,7 @@ private:
     ServerConfig config_;
     ServerTestHooks hooks_;
     std::unique_ptr<DaemonTemplateSource> source_;
+    DaemonTemplateSource* source_raw_ = nullptr;
     MockCandidateSink* sink_ = nullptr;
     std::unique_ptr<Server> server_;
     std::thread thread_;
@@ -422,6 +442,287 @@ void test_lost_acknowledgment_reconciliation(mp_test::Runner& test,
     rpc.reset();
 }
 
+std::string pushed_job_id(const std::string& line) {
+    JsonDoc doc(line);
+    auto* result = jfield(doc.root(), "result");
+    if (!result) result = jfield(doc.root(), "params");
+    auto* id = jfield(result, "job_id");
+    if (!id) return {};
+    if (yyjson_is_str(id)) return std::string(yyjson_get_str(id), yyjson_get_len(id));
+    return std::string(yyjson_get_raw(id), yyjson_get_len(id));
+}
+
+struct PushedJob {
+    std::string id;
+    std::uint64_t height = 0;
+    Bytes pre_pow;
+};
+
+PushedJob parse_pushed_job(const std::string& line) {
+    JsonDoc doc(line);
+    auto* result = jfield(doc.root(), "result");
+    if (!result) result = jfield(doc.root(), "params");
+    auto* id = jfield(result, "job_id");
+    if (!id || !result) throw std::runtime_error("missing pushed job id");
+    PushedJob job;
+    if (yyjson_is_str(id)) job.id.assign(yyjson_get_str(id), yyjson_get_len(id));
+    else job.id.assign(yyjson_get_raw(id), yyjson_get_len(id));
+    const auto height = juint(result, "height");
+    if (!height) throw std::runtime_error("missing pushed job height");
+    job.height = *height;
+    const auto pre = jstring(result, "pre_pow");
+    if (!pre) throw std::runtime_error("missing pushed job pre_pow");
+    const auto decoded = decode_hex(*pre, max_pre_pow_bytes);
+    if (!decoded) throw std::runtime_error("bad pushed job pre_pow");
+    job.pre_pow = *decoded;
+    return job;
+}
+
+void test_pause_resume_immediate_work_and_stale_work(
+    mp_test::Runner& test, const FixtureData& fixture) {
+    // MP-BETA-002R3: terminal hot-ledger retention frees capacity without a
+    // long pause; resumption immediately broadcasts validated current work
+    // without waiting for another template publication. Only uniquely settled
+    // accepted work contributes to the estimated effective graphrate; stale
+    // shares remain visible in stale counts/reasons only.
+    auto node = std::make_shared<MockChainRpcNode>(make_template_fixture(fixture));
+    const auto expected = compute_canonical_block_hash(fixture.hashing_blob);
+    auto rpc = std::make_unique<MockSwapRpcServer>(
+        [node](const MockRpcRequest& req) { return node->handle(req); });
+    ServerConfig server_config = base_server_config(expected);
+    server_config.mock_rpc_port = rpc->port();
+    server_config.max_block_candidates = 2;
+    server_config.candidate_admission_reserve = 1; // soft limit 1
+    server_config.archive_hold_ms = 60000;
+    // Keep the bridge from publishing another template during this focused
+    // pause/resume check; the server must resume from its validated current
+    // template immediately.
+    server_config.tip_poll_interval_ms = 60000;
+    server_config.template_poll_interval_ms = 60000;
+    server_config.status_stale_ms = 60000;
+    server_config.template_freshness_ms = 60000;
+    server_config.outage_invalidate_ms = 60000;
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto snapshot_path =
+        std::filesystem::temp_directory_path() /
+        ("mp-beta-002-pause-" + std::to_string(stamp) + ".json");
+    server_config.telemetry_snapshot_path = snapshot_path.string();
+    server_config.telemetry_snapshot_interval_ms = 100;
+    SubmitServerHarness harness(server_config);
+    harness.start();
+    MP_CHECK(test, harness.wait_for_log("template_published"));
+    TcpClient client = harness.connect_client();
+    login(client, "mp005-resume.1");
+    const JobWire job = request_job(client);
+    expect_submit_ok(client, "s1", job.height, job.id, fixture.nonce, fixture.proof);
+    MP_CHECK(test, harness.wait_for_log("daemon_accepted", 5000));
+    MP_CHECK(test, harness.wait_for_log(
+        "mining_paused_block_storage_saturation", 5000));
+    // Exact duplicate proof resubmission on the expired job gets a stale
+    // response and must not add effective work.
+    expect_submit_result(client, "s2", job.height, job.id,
+                         fixture.nonce, fixture.proof, "stale");
+    // An invalid proof on the same expired job remains a stale diagnostic.
+    ProofEdges invalid_proof{};
+    expect_submit_result(client, "s3", job.height, job.id,
+                         fixture.nonce, invalid_proof, "stale");
+    // A distinct valid stale proof and its replay stay stale and must not
+    // contribute to the accepted-work graphrate estimate either.
+    expect_submit_result(client, "s4", job.height, job.id,
+                         mp_test::fixture22_alternative_nonce,
+                         mp_test::fixture22_alternative_proof, "stale");
+    expect_submit_result(client, "s5", job.height, job.id,
+                         mp_test::fixture22_alternative_nonce,
+                         mp_test::fixture22_alternative_proof, "stale");
+    MP_CHECK(test, harness.wait_for_log("block_confirmed", 5000));
+    node->advance_synthetic(59, 7);
+    MP_CHECK(test, harness.wait_for_log("block_matured", 6000));
+    // Pressure retention archives the terminal candidate before the 60 s hold
+    // and clears the pause.
+    MP_CHECK(test, harness.wait_for_log("candidate_archived", 5000));
+    MP_CHECK(test, harness.wait_for_log_count("mining_resumed", 2, 5000));
+    // Immediate validated work is pushed without a new template publication or
+    // a miner job request.
+    std::string pushed;
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(4);
+    while (std::chrono::steady_clock::now() < deadline) {
+        const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+            deadline - std::chrono::steady_clock::now()).count();
+        if (remaining <= 0) break;
+        auto read = client.read_line(static_cast<int>(remaining));
+        if (!read.got) break;
+        if (read.line.find("\"id\":\"Stratum\"") != std::string::npos) {
+            pushed = read.line;
+            break;
+        }
+    }
+    MP_CHECK(test, !pushed.empty());
+    if (!pushed.empty()) {
+        const std::string new_job_id = pushed_job_id(pushed);
+        MP_CHECK(test, !new_job_id.empty() && new_job_id != job.id);
+    }
+    MP_EQ(test, harness.count_log("\"event\":\"template_published\""), 1u);
+    MP_EQ(test, harness.count_log(
+                     "\"event\":\"template_broadcast_skipped_mining_paused\""), 0u);
+    // Read a live snapshot while the worker session is still present.
+    PoolTelemetrySnapshot snapshot;
+    {
+        const auto snap_deadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds(4);
+        bool parsed_ok = false;
+        while (std::chrono::steady_clock::now() < snap_deadline) {
+            std::ifstream input(snapshot_path, std::ios::binary);
+            std::string text((std::istreambuf_iterator<char>(input)),
+                             std::istreambuf_iterator<char>());
+            if (!text.empty()) {
+                PoolTelemetrySnapshot candidate;
+                std::string parse_error;
+                if (parse_pool_telemetry_json(text, candidate, parse_error) &&
+                    candidate.graphrate_elapsed_ms > 0u &&
+                    !candidate.workers.empty() &&
+                    candidate.pool.accepted_work_total >= 1.0 &&
+                    candidate.pool.stale_reasons.expired >= 4u &&
+                    candidate.pool.mining_resume_events >= 1u &&
+                    candidate.pool.resume_job_broadcasts >= 1u) {
+                    snapshot = std::move(candidate);
+                    parsed_ok = true;
+                    break;
+                }
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        MP_CHECK(test, parsed_ok);
+    }
+    MP_CHECK(test, snapshot.graphrate_elapsed_ms > 0u);
+    MP_CHECK(test, snapshot.graphrate_elapsed_ms == snapshot.uptime_ms);
+    MP_CHECK(test, std::fabs(snapshot.pool.accepted_work_total - 1.0) < 1e-9);
+    const double elapsed_s =
+        static_cast<double>(snapshot.graphrate_elapsed_ms) / 1000.0;
+    MP_CHECK(test, std::fabs(snapshot.credited_graphrate_average -
+                             32.0 * 1.0 / elapsed_s) < 1e-6);
+    MP_CHECK(test, std::fabs(snapshot.estimated_graphrate_average -
+                             32.0 * 1.0 / elapsed_s) < 1e-6);
+    MP_CHECK(test, std::fabs(snapshot.credited_graphrate_average -
+                             snapshot.estimated_graphrate_average) < 1e-9);
+    MP_CHECK(test, snapshot.pool.stale_reasons.expired >= 4u);
+    MP_CHECK(test, snapshot.pool.mining_pause_events >= 1u);
+    MP_CHECK(test, snapshot.pool.mining_resume_events >= 1u);
+    MP_CHECK(test, snapshot.pool.resume_job_broadcasts >= 1u);
+    MP_EQ(test, snapshot.workers.size(), 1u);
+    if (!snapshot.workers.empty()) {
+        const auto& w = snapshot.workers[0];
+        MP_CHECK(test, w.connected_ms > 0u);
+        MP_CHECK(test, std::fabs(w.accepted_work - 1.0) < 1e-9);
+        const double connected_s = static_cast<double>(w.connected_ms) / 1000.0;
+        MP_CHECK(test, std::fabs(w.credited_graphrate_average -
+                                 32.0 * 1.0 / connected_s) < 1e-6);
+        MP_CHECK(test, std::fabs(w.estimated_graphrate_average -
+                                 32.0 * 1.0 / connected_s) < 1e-6);
+        MP_CHECK(test, std::fabs(w.credited_graphrate_average -
+                                 w.estimated_graphrate_average) < 1e-9);
+    }
+    harness.stop();
+    const auto metrics = harness.metrics();
+    MP_EQ(test, metrics.accepted_shares, 1u);
+    MP_CHECK(test, metrics.stale_shares >= 4u);
+    MP_CHECK(test, metrics.stale_reasons.expired >= 4u);
+    MP_CHECK(test, metrics.mining_pause_events >= 1u);
+    MP_CHECK(test, metrics.mining_resume_events >= 1u);
+    MP_CHECK(test, metrics.resume_job_broadcasts >= 1u);
+    std::error_code remove_error;
+    std::filesystem::remove(snapshot_path, remove_error);
+    rpc->stop();
+    rpc.reset();
+}
+
+void test_valid_proof_after_job_resumption(mp_test::Runner& test,
+                                           const FixtureData& fixture,
+                                           const FixtureData& fixture23) {
+    // After a capacity pause and archive resume, the server immediately
+    // broadcasts a fresh validated job. A valid proof matching that resumed
+    // job is accepted normally.
+    auto node = std::make_shared<MockChainRpcNode>(make_template_fixture(fixture));
+    const auto expected = compute_canonical_block_hash(fixture.hashing_blob);
+    auto rpc = std::make_unique<MockSwapRpcServer>(
+        [node](const MockRpcRequest& req) { return node->handle(req); });
+    ServerConfig server_config = base_server_config(expected);
+    server_config.mock_rpc_port = rpc->port();
+    server_config.max_block_candidates = 2;
+    server_config.candidate_admission_reserve = 1;
+    server_config.archive_hold_ms = 60000;
+    server_config.tip_poll_interval_ms = 20;
+    server_config.template_poll_interval_ms = 20;
+    server_config.status_stale_ms = 60000;
+    server_config.template_freshness_ms = 60000;
+    server_config.outage_invalidate_ms = 60000;
+    SubmitServerHarness harness(server_config);
+    harness.start();
+    MP_CHECK(test, harness.wait_for_log("template_published"));
+    TcpClient a = harness.connect_client();
+    login(a, "mp005-valid-a.1");
+    const JobWire job_a = request_job(a);
+    TcpClient b = harness.connect_client();
+    login(b, "mp005-valid-b.1");
+    const JobWire job_b = request_job(b);
+    TcpClient c = harness.connect_client();
+    login(c, "mp005-valid-c.1");
+    const JobWire job_c = request_job(c);
+    (void)job_b;
+    (void)job_c;
+    // A finds the fixture22 block; candidate admission reaches the soft limit
+    // and pauses. B and C jobs were allocated next (176516/176517).
+    expect_submit_ok(a, "s1", job_a.height, job_a.id,
+                     fixture.nonce, fixture.proof);
+    MP_CHECK(test, harness.wait_for_log(
+        "mining_paused_block_storage_saturation", 3000));
+    MP_CHECK(test, harness.wait_for_log("daemon_accepted", 5000));
+    // Publish fixture23 on the template bridge while paused; the broadcast is
+    // skipped and current template advances to height 16276123. Then stop
+    // bridge polling so the current validated template survives the synthetic
+    // maturity advance used by block reconciliation.
+    node->set_bridge_template(make_template_fixture(fixture23));
+    MP_CHECK(test, harness.wait_for_log(
+        "template_broadcast_skipped_mining_paused", 5000));
+    harness.source().begin_shutdown();
+    node->advance_synthetic(59, 7);
+    MP_CHECK(test, harness.wait_for_log("block_matured", 6000));
+    MP_CHECK(test, harness.wait_for_log("candidate_archived", 5000));
+    MP_CHECK(test, harness.wait_for_log_count("mining_resumed", 2, 5000));
+    // Read the immediate resumed push on A (connections ordered A, B, C:
+    // next allocated nonce8 is 176518, matching fixture23).
+    std::string pushed;
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(4);
+    while (std::chrono::steady_clock::now() < deadline) {
+        const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+            deadline - std::chrono::steady_clock::now()).count();
+        if (remaining <= 0) break;
+        auto read = a.read_line(static_cast<int>(remaining));
+        if (!read.got) break;
+        if (read.line.find("\"id\":\"Stratum\"") != std::string::npos) {
+            pushed = read.line;
+            break;
+        }
+    }
+    MP_CHECK(test, !pushed.empty());
+    if (!pushed.empty()) {
+        const PushedJob resumed = parse_pushed_job(pushed);
+        MP_EQ(test, resumed.height, 16276123u);
+        MP_CHECK(test, resumed.pre_pow == fixture23.hashing_blob);
+        MP_CHECK(test, resumed.id != job_a.id);
+        expect_submit_ok(a, "s-valid-resumed", resumed.height, resumed.id,
+                         fixture23.nonce, fixture23.proof);
+    }
+    // B/C also received resumed jobs; drain/ignore them and stop cleanly.
+    harness.stop();
+    const auto metrics = harness.metrics();
+    MP_CHECK(test, metrics.accepted_shares >= 2u);
+    MP_EQ(test, metrics.rejected_shares, 0u);
+    rpc->stop();
+    rpc.reset();
+}
+
 void test_duplicate_and_same_parent_superseded(mp_test::Runner& test,
                                                const FixtureData& fixture) {
     auto node = std::make_shared<MockChainRpcNode>(make_template_fixture(fixture));
@@ -561,6 +862,105 @@ void test_daemon_outage_recovery_without_duplicate_submission(
     MP_EQ(test, lifecycle.cumulative.confirmed_blocks, 1u);
     restored_rpc->stop();
     restored_rpc.reset();
+}
+
+void test_unresolved_reconciliation_telemetry_clears_after_recovery(
+    mp_test::Runner& test, const FixtureData& fixture) {
+    auto node = std::make_shared<MockChainRpcNode>(make_template_fixture(fixture));
+    const auto expected = compute_canonical_block_hash(fixture.hashing_blob);
+    auto rpc = std::make_unique<MockSwapRpcServer>(
+        [node](const MockRpcRequest& req) { return node->handle(req); });
+    const auto rpc_port = rpc->port();
+    ServerConfig server_config = base_server_config(expected);
+    server_config.mock_rpc_port = rpc_port;
+    const auto snapshot_path =
+        std::filesystem::temp_directory_path() /
+        ("mp-reconcile-gauge-" + std::to_string(
+            std::chrono::steady_clock::now().time_since_epoch().count()) + ".json");
+    server_config.telemetry_snapshot_path = snapshot_path.string();
+    server_config.telemetry_snapshot_interval_ms = 100;
+    SubmitServerHarness harness(server_config);
+    harness.start();
+    MP_CHECK(test, harness.wait_for_log("template_published"));
+    TcpClient client = harness.connect_client();
+    login(client, "mp-reconcile-gauge.1");
+    const JobWire job = request_job(client);
+    expect_submit_ok(client, "s1", job.height, job.id, fixture.nonce, fixture.proof);
+    MP_CHECK(test, harness.wait_for_log("daemon_accepted", 5000));
+    MP_CHECK(test, harness.wait_for_log("block_confirmed", 5000));
+
+    const auto wait_snapshot = [&](auto&& predicate, int timeout_ms) {
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::milliseconds(timeout_ms);
+        PoolTelemetrySnapshot snapshot;
+        while (std::chrono::steady_clock::now() < deadline) {
+            if (parse_snapshot_file(snapshot_path, snapshot) && predicate(snapshot))
+                return std::optional<PoolTelemetrySnapshot>(std::move(snapshot));
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return std::optional<PoolTelemetrySnapshot>{};
+    };
+
+    const auto baseline = wait_snapshot([](const PoolTelemetrySnapshot& s) {
+        return s.blocks.reconciliation_errors == 0 &&
+               s.blocks.unresolved_reconciliation_failures.has_value() &&
+               *s.blocks.unresolved_reconciliation_failures == 0 &&
+               s.blocks.confirmed_blocks == 1;
+    }, 5000);
+    MP_CHECK(test, baseline.has_value());
+
+    rpc->stop();
+    rpc.reset();
+    const auto failed = wait_snapshot([](const PoolTelemetrySnapshot& s) {
+        return s.blocks.reconciliation_errors > 0 &&
+               s.blocks.unresolved_reconciliation_failures.has_value() &&
+               *s.blocks.unresolved_reconciliation_failures > 0 &&
+               s.blocks.confirmed_blocks == 1;
+    }, 8000);
+    MP_CHECK(test, failed.has_value());
+    if (failed) {
+        tst::micropool::console::Options options;
+        options.width = 80;
+        options.color = false;
+        options.unicode = false;
+        const auto rendered =
+            tst::micropool::console::render_summary(*failed, options);
+        MP_CHECK(test, rendered.find("unresolved reconciliation errors") !=
+                           std::string::npos);
+    }
+
+    auto restored_rpc = std::make_unique<MockSwapRpcServer>(
+        [node](const MockRpcRequest& req) { return node->handle(req); }, rpc_port);
+    const auto recovered = wait_snapshot([](const PoolTelemetrySnapshot& s) {
+        return s.blocks.reconciliation_errors > 0 &&
+               s.blocks.unresolved_reconciliation_failures.has_value() &&
+               *s.blocks.unresolved_reconciliation_failures == 0 &&
+               s.blocks.confirmed_blocks == 1;
+    }, 8000);
+    MP_CHECK(test, recovered.has_value());
+    if (recovered) {
+        tst::micropool::console::Options options;
+        options.width = 80;
+        options.color = false;
+        options.unicode = false;
+        const auto rendered =
+            tst::micropool::console::render_summary(*recovered, options);
+        MP_CHECK(test, rendered.find("unresolved reconciliation errors") ==
+                           std::string::npos);
+        MP_CHECK(test, recovered->blocks.reconciliation_errors > 0);
+    }
+    harness.stop();
+    const auto lifecycle = harness.lifecycle();
+    MP_CHECK(test, lifecycle.cumulative.reconciliation_errors > 0);
+    MP_EQ(test, lifecycle.cumulative.submission_attempts, 1u);
+    MP_EQ(test, lifecycle.cumulative.daemon_accepted, 1u);
+    MP_EQ(test, lifecycle.cumulative.confirmed_blocks, 1u);
+    MP_EQ(test, lifecycle.current.unresolved_reconciliation_failures, 0u);
+    MP_EQ(test, node->submit_requests(), 1u);
+    restored_rpc->stop();
+    restored_rpc.reset();
+    std::error_code remove_error;
+    std::filesystem::remove(snapshot_path, remove_error);
 }
 
 void test_reorganizations_and_matured_reorg(mp_test::Runner& test,
@@ -804,13 +1204,17 @@ void test_transport_fault_injection_classes(mp_test::Runner& test,
 int main(int argc, char** argv) {
     mp_test::Runner test("mp-block-submission-pipeline-tests");
     try {
-        if (argc < 3) throw std::invalid_argument("expected fixture txt/block");
+        if (argc < 5) throw std::invalid_argument("expected two fixture txt/block pairs");
         const auto fixture = load_fixture(argv[1], argv[2]);
+        const auto fixture23 = load_fixture(argv[3], argv[4]);
         test_normal_end_to_end_qualification(test, fixture);
+        test_pause_resume_immediate_work_and_stale_work(test, fixture);
+        test_valid_proof_after_job_resumption(test, fixture, fixture23);
         test_lost_acknowledgment_reconciliation(test, fixture);
         test_duplicate_and_same_parent_superseded(test, fixture);
         test_parent_invalidation_between_verification_and_submission(test, fixture);
         test_daemon_outage_recovery_without_duplicate_submission(test, fixture);
+        test_unresolved_reconciliation_telemetry_clears_after_recovery(test, fixture);
         test_reorganizations_and_matured_reorg(test, fixture);
         test_shutdown_during_submission(test, fixture);
         test_transport_fault_injection_classes(test, fixture);

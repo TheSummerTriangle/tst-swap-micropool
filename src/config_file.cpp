@@ -188,8 +188,9 @@ bool load_server_config_file(const std::string& path, ServerConfig& config,
     while (yyjson_val* key = yyjson_obj_iter_next(&iter)) {
         const char* name = yyjson_get_str(key);
         if (!name || !is_allowed_key(name)) {
+            const std::string field_name(name ? name : "<invalid>");
             yyjson_doc_free(doc);
-            error = "unknown configuration field: " + std::string(name ? name : "<invalid>");
+            error = "unknown configuration field: " + field_name;
             return false;
         }
     }

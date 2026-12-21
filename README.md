@@ -4,14 +4,6 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-linux-x86_64.tar.zst">Download for Linux</a></strong>
-  &nbsp;·&nbsp;
-  <strong><a href="https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-win64.zip">Download for Windows</a></strong>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access">Release and checksums</a>
-</p>
-
-<p align="center">
   <strong>Your own Swap (XWP) mining pool, on your own node.</strong><br>
   A lightweight, native personal pool for solo miners, built to pair with <a href="https://github.com/TheSummerTriangle/tst-swap-miner">TST Swap Miner</a>.<br>
   Open source. No account. Nothing runs in the cloud. Zero developer fee.
@@ -22,8 +14,7 @@
   <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
   <a href="#performance">Performance</a> &nbsp;·&nbsp;
   <a href="#requirements">Requirements</a> &nbsp;·&nbsp;
-  <a href="docs/README.md">Documentation</a> &nbsp;·&nbsp;
-  <a href="https://github.com/TheSummerTriangle/tst-swap-miner">TST Swap Miner</a>
+  <a href="docs/README.md">Documentation</a>
 </p>
 
 TST Swap MicroPool sits between your miners and your own Swap node. Miners connect to it, it takes work straight from your node,
@@ -136,10 +127,6 @@ No GPU needed. **Mock** mode needs nothing else. To mine mainnet you need your o
 
 ## TST Swap Miner
 
-<p align="center">
-  <a href="https://github.com/TheSummerTriangle/tst-swap-miner"><img src="docs/assets/showcase/wordmark-miner.svg" alt="TST Swap Miner" width="320"></a>
-</p>
-
 [TST Swap Miner](https://github.com/TheSummerTriangle/tst-swap-miner) is the GPU miner this pool was built for: open-source Swap mining for NVIDIA GPUs,
 zero developer fee and the same Mocha console. Together they make a self-hosted stack from GPU to node.
 [Download the miner](https://github.com/TheSummerTriangle/tst-swap-miner#download) · [its MicroPool guide](https://github.com/TheSummerTriangle/tst-swap-miner/blob/main/docs/MICROPOOL.md)
@@ -161,14 +148,10 @@ Everything else, including protocol, consensus and storage reference: [all docum
 ## Support
 
 Questions and bug reports: [open an issue](https://github.com/TheSummerTriangle/tst-swap-micropool/issues)
-with your version, operating system, the command you ran and sanitized logs. Never share private keys,
-seed words or wallet secrets. To report a vulnerability, see [SECURITY.md](SECURITY.md).
+with your version, operating system, the command you ran and sanitized logs. Never share private keys, seed words or wallet secrets.
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
-## Support development
-
-TST Swap MicroPool is free, open-source and permanently zero developer fee. Voluntary donations help support continued development and hardware testing.
-
-Swap (XWP) donation address:
+TST Swap MicroPool is free and permanently zero developer fee. Voluntary donations help support development and hardware testing. Swap (XWP) address:
 
 ```text
 fh2xTahFo6LTcHrFd6sDUaXiXn4u8TLQbQKRAXM3TouvZDhsaX3UMgFce2nFuKwmQAGpB8p3hU7c6A63dh3hLNsb1pMCXCwhH

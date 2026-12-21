@@ -1,13 +1,11 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # RELEASE-001 — 0.1.0-early-access Early Access distribution and native Windows portability
 
-Status: **0.1.0-early-access Early Access draft release prepared for owner review; not
-published.** Linux x86_64 and native Windows x64 packages are built from the
+Status: **0.1.0-early-access Early Access, published as an unsigned pre-release.** Linux x86_64 and native Windows x64 packages are built from the
 same verified source revision, with a corresponding-source archive, manifests
-and SHA-256 checksums. The packages are unsigned, and full MP-007B W-1..W-3
-Windows qualification, MP-011 endurance/production gates and previously open
-gates remain as recorded in [RELEASE-GATES.md](RELEASE-GATES.md). This document
-describes the distribution contract and does not itself authorize publication.
+and SHA-256 checksums. Full Windows qualification, seven-day endurance and the
+previously open gates remain as recorded in [RELEASE-GATES.md](RELEASE-GATES.md).
+This document describes the distribution contract.
 
 ## Package identity and layout
 
@@ -110,7 +108,7 @@ verifier and smoke contract in normal Windows CTest. The Windows CI job
 `windows-release` performs these steps natively, runs the essential Windows
 regression subset and uploads the release artifact.
 
-For the final draft release, Linux and Windows packages are recorded against the
+For the release, Linux and Windows packages are recorded against the
 same verified source revision; the combined release `build-receipt.json` and
 `SHA256SUMS` bind both platform packages and the corresponding source archive.
 
@@ -176,10 +174,7 @@ Remaining blockers (explicit, not waived):
    and independent W-3 receipt review remain open. POSIX-only Python harnesses
    are intentionally not registered on Windows; Windows has its own native
    console and packaging checks.
-2. **Public release publishing, tag publication and signing remain HOLD
-   pending owner approval.** The 0.1.0-early-access artifacts are unsigned and
-   prepared as a draft release; no release signing key exists. The draft may be
-   published only after owner approval.
+2. **Release signing remains HOLD.** The 0.1.0-early-access artifacts are unsigned; no release signing key exists.
 3. **MP-011 remains OPEN/NOT RUN.** Seven-day endurance, restart/reorg/failure
    drills, physical power-loss and the operator production gate were not run.
 4. All previously open protocol/persistence/performance gates remain recorded
@@ -191,11 +186,10 @@ disturbance was involved; the Windows runner was GitHub-hosted
 
 ## Gates and release boundary
 
-RELEASE-001 prepares the **0.1.0-early-access Early Access draft release** and preserves the
+RELEASE-001 prepared the **0.1.0-early-access Early Access release** and preserves the
 MP-010D Windows portability and MP-010C Linux packaging slices. It does **not
 close**:
 
-- public release publication authorization (owner approval still required);
 - full MP-007B W-1..W-3 Windows qualification (see blockers above);
 - MP-011 seven-day endurance, restart/reorg/failure drills, physical power-loss
   or production qualification (**OPEN / NOT RUN**);
@@ -205,5 +199,5 @@ close**:
 
 See [INSTALLATION.md](INSTALLATION.md) and [QUICK-START.md](QUICK-START.md) for
 operator steps. Historical evidence is in `docs/receipts/mp-010c/` and
-`docs/receipts/mp-010d/`; release asset hashes and verification are recorded in
-the draft release assets and `build-receipt.json`.
+`docs/receipts/mp-010d/` (private provenance archive); release asset hashes and verification are recorded in
+the release assets and `build-receipt.json`.

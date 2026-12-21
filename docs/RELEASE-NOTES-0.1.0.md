@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# TST Swap MicroPool 0.1.0-early-access — Early Access
+# TST Swap MicroPool 0.1.0 Early Access release notes
 
 TST Swap MicroPool is a self-hosted, native, lightweight personal solo-mining
 pool for Swap (XWP), designed to pair with TST Swap Miner. This
@@ -9,17 +9,9 @@ release-signed and accompanied by the open qualification gates recorded in
 
 ## Downloads
 
-**TST Swap MicroPool 0.1.0-early-access — Early Access**
-
-Release page: <https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access>
-
-- **Linux x86_64:** [`tst-swap-micropool-linux-x86_64.tar.zst`](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-linux-x86_64.tar.zst)
-- **Windows x64:** [`tst-swap-micropool-win64.zip`](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-win64.zip)
-- **Corresponding source:** [`tst-swap-micropool-corresponding-source.tar.zst`](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-corresponding-source.tar.zst)
-- **Checksums and provenance:** [`SHA256SUMS`](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/SHA256SUMS) and [`tst-swap-micropool-provenance.zip`](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-provenance.zip)
-
-The provenance ZIP contains the build receipt, source manifest, verification
-reports and qualification disclosures.
+Packages, `SHA256SUMS`, the provenance ZIP and the corresponding source are on the
+[release page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access).
+The provenance ZIP contains the build receipt, source manifest, verification reports and qualification disclosures.
 
 Both platform packages are built from the same verified source revision. Each
 package contains its own `manifest.json`, `SHA256SUMS`, operator documentation,

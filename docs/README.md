@@ -5,27 +5,30 @@ Start with the guides below. Everything after them is reference material for
 operators, contributors and anyone checking the evidence. Back to the
 [project README](../README.md).
 
-> **Early Access preview.** TST Swap MicroPool 0.1.0-early-access is an unsigned preview and
-> not yet production-ready. Windows qualification, long-duration endurance,
-> restart and power-loss testing are still open. Mainnet is an explicit opt-in
-> mode with mandatory durable persistence and daemon network identity
-> validation. See the [release notes](RELEASE-NOTES-0.1.0.md) and
-> [release gates](RELEASE-GATES.md).
+> **Early Access preview.** 0.1.0-early-access is an unsigned preview and not yet
+> production-ready. Windows qualification, long-duration endurance, restart and
+> power-loss testing are still open. Mainnet is an explicit opt-in. See the
+> [release notes](RELEASE-NOTES-0.1.0.md) and [release gates](RELEASE-GATES.md).
 
-## Start here
+## Use the pool
 
 | Guide | What it covers |
 |---|---|
-| [Distribution](DISTRIBUTION.md) | 0.1.0-early-access Early Access packages, native Windows portability, determinism, verification and remaining blockers |
-| [Installation](INSTALLATION.md) | Verify, extract, update and remove a package |
+| [Installation](INSTALLATION.md) | Download, verify, extract, update and remove a package |
 | [Quick start](QUICK-START.md) | From an extracted package to mock or mainnet operation |
-| [Release notes 0.1.0](RELEASE-NOTES-0.1.0.md) | Early Access highlights, download links, measured comparison and explicit limitations |
 | [Mainnet deployment](MAINNET-DEPLOYMENT.md) | Explicit mainnet opt-in, persistent listener/private LAN, startup, migration and rollback |
-| [Live-isolated mode](LIVE-ISOLATED.md) | Isolated daemon bridge, first CPU mining session and opt-in isolated block submission |
 | [Mocha console](CONSOLE.md) | Read-only monitor, panels, preferences and setup wizard |
-| [Console previews](MP-009-CONSOLE-PREVIEWS.md) | Synthetic MOCK preview captures at 40, 60, 80 and 100 columns |
 | [Server configuration](SERVER-CONFIGURATION.md) | Every command-line flag, default and validation rule |
+| [Live-isolated mode](LIVE-ISOLATED.md) | Isolated daemon bridge, first CPU mining session and opt-in isolated block submission |
+| [Console previews](MP-009-CONSOLE-PREVIEWS.md) | Synthetic mock preview captures at 40, 60, 80 and 100 columns |
+
+## Release information
+
+| Document | What it covers |
+|---|---|
+| [Release notes 0.1.0](RELEASE-NOTES-0.1.0.md) | Early Access highlights, measured comparison and explicit limitations |
 | [Release gates](RELEASE-GATES.md) | What is qualified, what is open and what is not implemented |
+| [Distribution](DISTRIBUTION.md) | Package contract, native Windows portability, determinism and remaining blockers |
 
 ## Architecture and protocol
 

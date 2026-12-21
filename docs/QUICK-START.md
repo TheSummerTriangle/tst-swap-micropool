@@ -1,9 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Quick start
 
-From an extracted 0.1.0-early-access Linux x86_64 or Windows x64 package to a running pool. See
-[INSTALLATION.md](INSTALLATION.md) if you have not extracted and verified the
-package yet.
+From an extracted package to a running pool. See [INSTALLATION.md](INSTALLATION.md) if you have not extracted and verified it yet.
+On Windows, use `tst-swap-micropool.cmd` in place of `./tst-swap-micropool`.
 
 ## 1. Create a configuration
 
@@ -91,11 +90,8 @@ two pools concurrently against the same daemon endpoint.
   correct `--fixture-dir`.
 - **Mainnet refused:** confirm `--mainnet`, `--daemon-expected-nettype mainnet`,
   a synchronized daemon, persistence enabled and an explicit nonzero port.
-- **Windows:** use the included `.cmd` launchers (`tst-swap-micropool.cmd`,
-  `tst-swap-micropool-server.cmd`, `tst-swap-micropool-console.cmd`,
-  `tst-swap-micropool-setup.cmd`). The Windows package is an unsigned Early
-  Access package; full MP-007B W-1..W-3 qualification remains open. See
+- **Windows:** use the included `.cmd` launchers (`tst-swap-micropool.cmd`, `tst-swap-micropool-server.cmd`,
+  `tst-swap-micropool-console.cmd`, `tst-swap-micropool-setup.cmd`). Full Windows qualification is still open; see
   [DISTRIBUTION.md](DISTRIBUTION.md).
 
-This is an Early Access preview, not an endurance or production qualification;
-see [RELEASE-GATES.md](RELEASE-GATES.md).
+This is an Early Access preview, not a production qualification; see [RELEASE-GATES.md](RELEASE-GATES.md).

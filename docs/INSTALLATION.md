@@ -68,29 +68,9 @@ executables beside themselves.
 
 ## First run
 
-```sh
-./tst-swap-micropool setup --config micropool-config.json
-./tst-swap-micropool launch --config micropool-config.json
-```
-
-On Windows use the matching `.cmd` launchers
-(`tst-swap-micropool.cmd setup|launch|server|monitor`). `launch` owns the
-server as a child and presents the native Mocha console in the same terminal;
-closing that terminal stops the pool gracefully. The standalone `server` and
-`monitor` commands remain available.
-
-Open the read-only monitor separately using the snapshot path in the
-configuration:
-
-```sh
-./tst-swap-micropool monitor --snapshot micropool-telemetry.json
-```
-
-The wizard writes local JSON only, starts nothing, and supports mock/test,
-live-isolated testnet/fakechain and explicit mainnet opt-in. Mainnet requires
-your own synchronized mainnet daemon, durable SQLite persistence, an explicit
-persistent listening port and, if needed, deliberate private LAN opt-in. See
-[MAINNET-DEPLOYMENT.md](MAINNET-DEPLOYMENT.md) before any cutover.
+Run `setup`, then `launch`; the [Quick start](QUICK-START.md) walks through both, including mock, isolated-testnet and mainnet modes.
+On Windows use the matching `.cmd` launchers (`tst-swap-micropool.cmd setup|launch|server|monitor`).
+Read [MAINNET-DEPLOYMENT.md](MAINNET-DEPLOYMENT.md) before any mainnet cutover.
 
 ## Update
 
@@ -107,15 +87,8 @@ need them. The pool installs no service and changes no system files by itself.
 
 ## Platform support and limitations
 
-- **Linux x86_64:** primary qualified development platform. Release CI runs the
-  complete test suite; the package is integrity-verified and smoke-tested.
-- **Windows x64:** native MSVC x64 Release build, essential Windows regression
-  checks and native package smoke pass. Interactive Mocha console input/display
-  is exercised under ConPTY. Full **MP-007B W-1..W-3** Windows qualification
-  remains open; see
+- **Linux x86_64:** the primary platform. Release CI runs the complete test suite, and the package is integrity-verified and smoke-tested.
+- **Windows x64:** native build, essential regression checks and package smoke pass. Full Windows qualification is still open; see
   [DISTRIBUTION.md](DISTRIBUTION.md#windows-portability-status-and-remaining-blockers).
-- **Open gates:** MP-011 seven-day endurance, restart/reorg/failure drills,
-  physical power-loss qualification and the operator production gate are
-  **OPEN / NOT RUN**. The release is unsigned and not production-ready. All
-  previously open gates in [RELEASE-GATES.md](RELEASE-GATES.md) remain as
-  recorded.
+- **Still open:** seven-day endurance, restart/reorg/failure drills, physical power-loss qualification and the operator production gate.
+  The release is unsigned and not production-ready. See [RELEASE-GATES.md](RELEASE-GATES.md).

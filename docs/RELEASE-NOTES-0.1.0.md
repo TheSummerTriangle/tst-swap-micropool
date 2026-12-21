@@ -9,18 +9,17 @@ release-signed and accompanied by the open qualification gates recorded in
 
 ## Downloads
 
-**Early Access — Coming Soon**
+**TST Swap MicroPool 0.1.0-early-access — Early Access**
 
-Releases page: <https://github.com/TheSummerTriangle/tst-swap-micropool/releases>
+Release page: <https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access>
 
-- **Linux x86_64:** `tst-swap-micropool-linux-x86_64.tar.zst`
-- **Windows x64:** `tst-swap-micropool-win64.zip`
-- **Corresponding source:** `tst-swap-micropool-corresponding-source.tar.zst`
-- **Checksums and manifests:** `SHA256SUMS`,
-  `corresponding-source.manifest.json`, `build-receipt.json`
+- **Linux x86_64:** [`tst-swap-micropool-linux-x86_64.tar.zst`](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-linux-x86_64.tar.zst)
+- **Windows x64:** [`tst-swap-micropool-win64.zip`](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-win64.zip)
+- **Corresponding source:** [`tst-swap-micropool-corresponding-source.tar.zst`](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-corresponding-source.tar.zst)
+- **Checksums and provenance:** [`SHA256SUMS`](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/SHA256SUMS) and [`tst-swap-micropool-provenance.zip`](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-provenance.zip)
 
-Packages, checksums and provenance will appear on the Releases page when the
-Early Access release is published.
+The provenance ZIP contains the build receipt, source manifest, verification
+reports and qualification disclosures.
 
 Both platform packages are built from the same verified source revision. Each
 package contains its own `manifest.json`, `SHA256SUMS`, operator documentation,

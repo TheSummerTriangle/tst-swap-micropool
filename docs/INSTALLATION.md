@@ -23,8 +23,9 @@ Releases page:
 | Windows x64 | `tst-swap-micropool-win64.zip` |
 | Corresponding source | `tst-swap-micropool-corresponding-source.tar.zst` |
 
-The release also provides top-level `SHA256SUMS`,
-`corresponding-source.manifest.json` and `build-receipt.json`. Each platform
+The release also provides top-level `SHA256SUMS` and a
+`tst-swap-micropool-provenance.zip` containing the build receipt, source
+manifest, verification reports and qualification disclosures. Each platform
 package contains its own `SHA256SUMS` and `manifest.json` covering every
 payload file.
 

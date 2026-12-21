@@ -4,6 +4,14 @@
 </p>
 
 <p align="center">
+  <strong><a href="https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-linux-x86_64.tar.zst">Download for Linux</a></strong>
+  &nbsp;·&nbsp;
+  <strong><a href="https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-win64.zip">Download for Windows</a></strong>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access">Release and checksums</a>
+</p>
+
+<p align="center">
   <strong>Your own Swap (XWP) mining pool, on your own node.</strong><br>
   A lightweight, native personal pool for solo miners, built to pair with TST Swap Miner.<br>
   Open source. No account. Nothing runs in the cloud. Zero developer fee.
@@ -29,17 +37,19 @@ and nobody in the middle. It is a single folder for Linux or Windows, written in
 
 ## Download
 
-**Early Access — Coming Soon**
+**TST Swap MicroPool 0.1.0-early-access — Early Access**
 
-- **Linux** ([Releases](https://github.com/TheSummerTriangle/tst-swap-micropool/releases)): x86_64<br>
+- **[Download for Linux](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-linux-x86_64.tar.zst)**: x86_64<br>
   `tst-swap-micropool-linux-x86_64.tar.zst`
-- **Windows** ([Releases](https://github.com/TheSummerTriangle/tst-swap-micropool/releases)): Windows x64<br>
+- **[Download for Windows](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-win64.zip)**: Windows x64<br>
   `tst-swap-micropool-win64.zip`
 
 The pool runs on the CPU: no GPU, CUDA toolkit or installer. [Verify the checksum](docs/INSTALLATION.md#verify-the-package) before you run anything.
-The first public packages, `SHA256SUMS`, `corresponding-source.manifest.json`, `build-receipt.json` and
-`tst-swap-micropool-corresponding-source.tar.zst` will appear on the
-[Releases page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases) when the Early Access release is published.
+Checksums and provenance are on the [release page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access):
+[SHA256SUMS](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/SHA256SUMS),
+[provenance ZIP](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-provenance.zip) and the
+[corresponding source](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-corresponding-source.tar.zst).
+The provenance ZIP contains the build receipt, source manifest, verification reports and qualification disclosures.
 
 > [!IMPORTANT]
 > **Early Access.** 0.1.0-early-access is an unsigned preview and not yet production-ready. Windows

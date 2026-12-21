@@ -11,10 +11,8 @@ paths are chosen by you.
 
 ## Download
 
-| Platform | Package |
-|---|---|
-| Linux x86_64 | **[tst-swap-micropool-linux-x86_64.tar.zst](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-linux-x86_64.tar.zst)** |
-| Windows x64 | **[tst-swap-micropool-win64.zip](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-win64.zip)** |
+- **[Linux x86_64: tst-swap-micropool-linux-x86_64.tar.zst](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-linux-x86_64.tar.zst)**
+- **[Windows x64: tst-swap-micropool-win64.zip](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-win64.zip)**
 
 `SHA256SUMS`, the provenance ZIP (build receipt, source manifest, verification reports) and the corresponding source are on the [release page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access).
 Each package also contains its own `SHA256SUMS` and `manifest.json`.

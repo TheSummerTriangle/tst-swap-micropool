@@ -6,28 +6,18 @@ and nothing to configure system-wide. Your configuration and SQLite database
 paths are chosen by you.
 
 > [!NOTE]
-> **0.1.0-early-access** packages are unsigned preview builds prepared from the
-> same verified source revision for Linux x86_64 and Windows x64. They are not
-> production-ready, and the open qualification gates remain as recorded in
-> [RELEASE-GATES.md](RELEASE-GATES.md). To build from source instead, see
-> [DISTRIBUTION.md](DISTRIBUTION.md).
+> **0.1.0-early-access** is an unsigned preview, not production-ready; open gates are in [RELEASE-GATES.md](RELEASE-GATES.md).
+> To build from source instead, see [DISTRIBUTION.md](DISTRIBUTION.md).
 
 ## Download
 
-Releases page:
-<https://github.com/TheSummerTriangle/tst-swap-micropool/releases>
-
-| Platform | Archive |
+| Platform | Package |
 |---|---|
-| Linux x86_64 | `tst-swap-micropool-linux-x86_64.tar.zst` |
-| Windows x64 | `tst-swap-micropool-win64.zip` |
-| Corresponding source | `tst-swap-micropool-corresponding-source.tar.zst` |
+| Linux x86_64 | **[tst-swap-micropool-linux-x86_64.tar.zst](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-linux-x86_64.tar.zst)** |
+| Windows x64 | **[tst-swap-micropool-win64.zip](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-win64.zip)** |
 
-The release also provides top-level `SHA256SUMS` and a
-`tst-swap-micropool-provenance.zip` containing the build receipt, source
-manifest, verification reports and qualification disclosures. Each platform
-package contains its own `SHA256SUMS` and `manifest.json` covering every
-payload file.
+`SHA256SUMS`, the provenance ZIP (build receipt, source manifest, verification reports) and the corresponding source are on the [release page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access).
+Each package also contains its own `SHA256SUMS` and `manifest.json`.
 
 ## Requirements
 
@@ -41,9 +31,9 @@ payload file.
 
 ## Verify the package
 
-Compare the SHA-256 of the downloaded archive with the value in the release
-`SHA256SUMS` (or the value published on the release page). If it differs,
-delete it and obtain it again.
+Compare the SHA-256 of the downloaded archive with the release
+[`SHA256SUMS`](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/SHA256SUMS). If it differs,
+delete it and download it again.
 
 ```sh
 sha256sum tst-swap-micropool-linux-x86_64.tar.zst

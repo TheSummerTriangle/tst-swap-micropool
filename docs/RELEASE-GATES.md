@@ -727,7 +727,7 @@ console capture) with zero rejected/unknown/orphaned/reconciliation errors,
 and healthy durability. Miner share RTT improved from 13.397 ms mean to
 0.441 ms; pool RSS fell from ~156 MiB max to ~8.5 MiB max while pool CPU rose
 from 6.3% to 16.7% of one core. Evidence and sanitized live Mocha console are
-in [receipts/mp-010b/README.md](receipts/mp-010b/README.md).
+in the `mp-010b` receipts (private provenance archive).
 
 This is a single five-minute first-light observation, not MP-011 endurance or
 production qualification. No benchmark campaign, endurance run, restart/reorg/
@@ -767,7 +767,7 @@ target residuals, and the mandatory MP-011 seven-day endurance/production gate).
 Linux release-candidate packaging closure does not make the project
 production-ready or authorize a public release. Evidence, exact commands,
 toolchain, source commit and artifact hashes are in
-[`docs/receipts/mp-010c/`](receipts/mp-010c/README.md).
+`docs/receipts/mp-010c/` (private provenance archive).
 
 ## MP-010D update (native Windows portability and release-candidate package)
 
@@ -793,7 +793,7 @@ release candidate. Production MicroPool/miner were left undisturbed.
 MP-010D does not close the overall native Windows qualification gate (MP-007B
 W-3) or any production gate. Evidence, exact commands, CI run IDs, toolchain,
 source commit and artifact hashes are in
-[`docs/receipts/mp-010d/`](receipts/mp-010d/README.md).
+`docs/receipts/mp-010d/` (private provenance archive).
 
 
 ## RELEASE-001 update (0.1.0-early-access Early Access draft release preparation)

@@ -17,18 +17,18 @@
 
 ## Download
 
-**Early Access 0.1.0.** CPU only: no GPU, CUDA toolkit or installer.
+**Early Access 0.1.0 — Revision 3.** CPU only: no GPU, CUDA toolkit or installer.
 
-- **[Download for Linux](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-linux-x86_64.tar.zst)**: x86_64
-- **[Download for Windows](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-win64.zip)**: Windows x64
+- **[Download for Linux](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r3/tst-swap-micropool-linux-x86_64.tar.zst)**: x86_64
+- **[Download for Windows](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r3/tst-swap-micropool-win64.zip)**: Windows x64
 
-[Checksums](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/SHA256SUMS) ([how to verify](docs/INSTALLATION.md#verify-the-package)) ·
-[Provenance ZIP](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-provenance.zip) ·
-[Corresponding source](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access/tst-swap-micropool-corresponding-source.tar.zst) ·
-[Release page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access)
+[Checksums](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r3/SHA256SUMS) ([how to verify](docs/INSTALLATION.md#verify-the-package)) ·
+[Provenance ZIP](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r3/tst-swap-micropool-provenance.zip) ·
+[Corresponding source](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r3/tst-swap-micropool-corresponding-source.tar.zst) ·
+[Release page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access-r3)
 
 > [!IMPORTANT]
-> 0.1.0-early-access is an unsigned preview and not yet production-ready. Long-duration endurance, restart and power-loss testing, and full Windows qualification are still open ([release gates](docs/RELEASE-GATES.md)).
+> Revision 3 (`0.1.0-early-access-r3`) is an unsigned Early Access preview and not yet production-ready. It adds reconciliation and eligibility status corrections, block reward and effort statistics, and the node setup, troubleshooting and qualification guides. Seven-day endurance, restart and power-loss testing, and full Windows qualification are still open ([release gates](docs/RELEASE-GATES.md)).
 > Mainnet mode is an explicit opt-in. The mining protocol is plain TCP with no TLS or authentication: run the pool on a network you control and never expose its port to the internet.
 
 ## Quick start

@@ -1,4 +1,4 @@
-TST Swap MicroPool 0.1.0-early-access - Linux x86_64
+TST Swap MicroPool 0.1.0-early-access (Revision 3) - Linux x86_64
 
 Self-hosted solo mining for Swap (XWP). Native, lightweight, headless pool with
 an optional Catppuccin Mocha terminal console, setup wizard and read-only
@@ -6,7 +6,7 @@ telemetry monitor. No account, cloud service, developer fee or private-key
 custody.
 
 This is an unsigned 0.1.0-early-access package built from the verified release
-source revision. It is not production-ready: full Windows qualification,
+source revision. Revision 3 adds reconciliation and eligibility status corrections, block reward and effort statistics, and updated documentation. It is not production-ready: full Windows qualification,
 seven-day endurance, restart/reorg/failure drills and physical power-loss
 qualification remain open. See docs/RELEASE-GATES.md.
 
@@ -30,7 +30,7 @@ an explicit `--live-submit-blocks` opt-in for block submission.
 See docs/MAINNET-DEPLOYMENT.md before any cutover.
 
 Downloads (release page):
-  https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access
+  https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access-r3
   Linux:  tst-swap-micropool-linux-x86_64.tar.zst
   Windows: tst-swap-micropool-win64.zip
   Source: tst-swap-micropool-corresponding-source.tar.zst
@@ -68,6 +68,7 @@ Package contents:
   project and third-party licenses, manifest.json and SHA256SUMS.
 
 Documentation:
+  docs/NODE-SETUP.md            official Swap node setup for mainnet
   docs/INSTALLATION.md          download, verify, extract, update and remove
   docs/QUICK-START.md           from package to mock or mainnet operation
   docs/CONSOLE.md               Mocha panels, keys, preferences and wizard
@@ -75,7 +76,9 @@ Documentation:
   docs/SERVER-CONFIGURATION.md  every flag, default and validation rule
   docs/DISTRIBUTION.md          package contract and release boundaries
   docs/RELEASE-NOTES-0.1.0.md   release highlights and measured comparison
+  docs/TROUBLESHOOTING.md       common problems and what to try
   docs/RELEASE-GATES.md         open qualification gates
+  docs/QUALIFICATION-HISTORY.md dated qualification and gate record
   docs/LICENSE-AUDIT.md         third-party provenance and licenses
 
 Runtime:

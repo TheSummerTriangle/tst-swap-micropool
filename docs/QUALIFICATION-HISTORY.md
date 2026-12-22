@@ -816,3 +816,36 @@ No qualification gate is closed by release packaging:
 Publication of the draft release and any visibility change require explicit
 owner approval. Packaging and release preparation left production mining
 undisturbed.
+
+## RELEASE-R3 update (owner-confirmed 24-hour live mainnet observation)
+
+On 2026-12-22 the owner confirmed the 24-hour endurance milestone for the live
+mainnet stack. MicroPool started at `2026-12-21T20:29:31Z` and was stopped
+gracefully at `2026-12-22T20:37:23Z` (24.13 h uptime). The deployed package was
+`0.1.0-early-access` built from source commit
+`6a9698c2b4bb2b893f76f1c4b4c4bc695c946700` (server SHA-256
+`5f26491471874a063380ed8c1a995de25ce1165383a9b8acb49a8d3de32d4567`, console
+SHA-256 `456abc961684c7a456b69dd47ce82e53f947ce57cf74a0f1273e404438b7300b`);
+the paired miner was `2.3.0-early-access` from commit
+`7d79114800eef4037b7d48a4ce6b2a37888d3a02` (`MINER-REL-003` candidate) on
+Windows 11 x64, NVIDIA GeForce RTX 3080 12 GB, driver 621.01.
+
+- Pool totals: 37,489 accepted shares, 0 rejected, 13 stale; 4,572 candidates
+  discovered, 4,508 admitted, 4,507 submission attempts, 4,498 accepted and
+  confirmed blocks, 0 rejected or unknown outcomes, 9 orphaned; 0 daemon
+  reconnects, timeouts, connect errors or RPC errors; 0 transport or protocol
+  errors; 0 persistence commit errors and SQLite `integrity_check` `ok` after
+  graceful stop. Share latency mean 61.8 us, p95 174.4 us, max 325.8 us.
+- Miner totals: 1,196,815 graphs completed (13.78 g/s cumulative average),
+  37,489 accepted shares, 0 rejected, 13 remote stale, 0 lost, 0 queue-full;
+  2 bounded in-process solver retries/fallbacks/recoveries occurred at about
+  12.8 h and 18.1 h and mining resumed after each; 0 process restarts, 0 hangs;
+  graceful Ctrl+C stop (`exit_code` 130). Measured energy 5.809 kWh.
+- Both applications were stopped gracefully after evidence capture; no restart
+  or failure drill was performed.
+- This was a 24-hour observation, not the seven-day **MP-011** endurance
+  qualification. The tested miner build predates `MINER-REL-004R1` and
+  `MINER-THERMAL-001R1`, so this run does not qualify the final Revision 3
+  miner binaries or close MP-011, restart/reorg/failure drills, physical
+  power-loss or the operator production gate.
+

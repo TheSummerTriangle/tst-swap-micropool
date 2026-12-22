@@ -5,7 +5,7 @@ Start with the guides below. Everything after them is reference material for ope
 Back to the [project README](../README.md).
 
 > [!IMPORTANT]
-> **Early Access preview.** 0.1.0-early-access is an unsigned preview and not yet production-ready. Windows qualification, long-duration endurance, restart and power-loss testing are still open. Mainnet is an explicit opt-in. See the [release notes](RELEASE-NOTES-0.1.0.md) and [release gates](RELEASE-GATES.md).
+> **Early Access preview.** Revision 3 (`0.1.0-early-access-r3`) is an unsigned preview and not yet production-ready. Windows qualification, seven-day endurance, restart and power-loss testing are still open. Mainnet is an explicit opt-in. See the [release notes](RELEASE-NOTES-0.1.0.md) and [release gates](RELEASE-GATES.md).
 
 ## Use the pool
 

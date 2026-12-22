@@ -157,7 +157,7 @@ for m in re.finditer(r"\b(MP|W|AUD|RC)-\d+[A-Z0-9-]*|(?i:\bmission\b)", strip_co
 if len(re.findall(r"\[!(?:IMPORTANT|WARNING|NOTE|CAUTION)\]", readme)) != 1:
     fails.append("README must carry exactly one status notice")
 RELEASE = "https://github.com/TheSummerTriangle/tst-swap-micropool/releases"
-TAG = "v0.1.0-early-access"
+TAG = "v0.1.0-early-access-r3"
 required = [
     (r"(?i)not yet production-ready", "development status"),
     (r"(?i)never expose its port to the internet", "network safety warning"),

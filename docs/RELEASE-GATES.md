@@ -14,7 +14,7 @@ This is an Early Access preview. **It is not production-ready**, and no gate is 
 | **Mainnet** | **One five-minute first-light session**: 136 of 136 shares accepted and 13 new blocks confirmed, with none rejected, unknown or orphaned. An observation, **not a qualification** |
 | **Packages** | Linux x86_64 and Windows x64 packages are built from the same source revision, integrity-verified and smoke-tested. They are **unsigned** |
 | **Native Windows** | Release build, essential regression checks and package smoke pass. **Full Windows qualification is open** |
-| **Endurance and failure drills** | Seven-day endurance, restart, reorganization and failure drills, and the operator production gate are **open and not run** |
+| **Endurance and failure drills** | A 24-hour live mainnet observation completed on 2026-12-22 with the deployed 0.1.0-early-access pool and a MINER-REL-003 candidate miner. Seven-day endurance, restart, reorganization and failure drills, and the operator production gate remain **open and not run** |
 
 A gate is not a production capability until it is implemented, independently qualified and approved. Mock qualification does not make the pool production-ready and is not live qualification. No unexecuted gate is silently closed.
 

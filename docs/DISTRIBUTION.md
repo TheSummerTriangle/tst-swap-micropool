@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# RELEASE-001 — 0.1.0-early-access Early Access distribution and native Windows portability
+# Distribution and native Windows portability
 
 Status: **0.1.0-early-access Early Access, published as an unsigned pre-release.** Linux x86_64 and native Windows x64 packages are built from the
 same verified source revision, with a corresponding-source archive, manifests
@@ -167,15 +167,15 @@ Implemented and exercised natively:
 
 Remaining blockers (explicit, not waived):
 
-1. **Full MP-007B W-1..W-3 Windows qualification is still open.** The release
+1. **Full Windows qualification is still open.** The release
    delivers a native Release build and essential Windows regression checks.
    A clean Debug build, warning-free review, full all-C++-target Windows CTest
    execution, MSVC-compatible sanitizer/qualification runs where applicable,
-   and independent W-3 receipt review remain open. POSIX-only Python harnesses
+   and independent receipt review remain open. POSIX-only Python harnesses
    are intentionally not registered on Windows; Windows has its own native
    console and packaging checks.
 2. **Release signing remains HOLD.** The 0.1.0-early-access artifacts are unsigned; no release signing key exists.
-3. **MP-011 remains OPEN/NOT RUN.** Seven-day endurance, restart/reorg/failure
+3. **Endurance and production qualification remain OPEN / NOT RUN.** Seven-day endurance, restart/reorg/failure
    drills, physical power-loss and the operator production gate were not run.
 4. All previously open protocol/persistence/performance gates remain recorded
    in [RELEASE-GATES.md](RELEASE-GATES.md).
@@ -186,12 +186,11 @@ disturbance was involved; the Windows runner was GitHub-hosted
 
 ## Gates and release boundary
 
-RELEASE-001 prepared the **0.1.0-early-access Early Access release** and preserves the
-MP-010D Windows portability and MP-010C Linux packaging slices. It does **not
-close**:
+The 0.1.0-early-access release preparation, with its Linux packaging and native
+Windows portability work, does **not close**:
 
-- full MP-007B W-1..W-3 Windows qualification (see blockers above);
-- MP-011 seven-day endurance, restart/reorg/failure drills, physical power-loss
+- full Windows qualification (see blockers above);
+- seven-day endurance, restart/reorg/failure drills, physical power-loss
   or production qualification (**OPEN / NOT RUN**);
 - release signing/key custody (design only; no key generated);
 - any previously open protocol/persistence/performance gate in

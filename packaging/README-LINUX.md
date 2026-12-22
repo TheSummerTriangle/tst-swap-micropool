@@ -6,9 +6,9 @@ telemetry monitor. No account, cloud service, developer fee or private-key
 custody.
 
 This is an unsigned 0.1.0-early-access package built from the verified release
-source revision. It is not production-ready: full MP-007B W-1..W-3 Windows
-qualification, MP-011 seven-day endurance, restart/reorg/failure drills and
-physical power-loss qualification remain open. See docs/RELEASE-GATES.md.
+source revision. It is not production-ready: full Windows qualification,
+seven-day endurance, restart/reorg/failure drills and physical power-loss
+qualification remain open. See docs/RELEASE-GATES.md.
 
 Quick start:
   mkdir tst-swap-micropool
@@ -21,10 +21,13 @@ Quick start:
 The setup wizard supports mock/test, live-isolated testnet/fakechain and
 explicit mainnet opt-in. It writes schema-v1 JSON only, never starts a server
 or listener, never asks for a private key or seed, and redacts the public wallet
-address on its review screen. Mainnet mode requires an operator-run local
-synchronized Swap daemon on loopback, durable SQLite persistence, a persistent
-listening port (loopback default) and explicit `--live-submit-blocks` opt-in
-for block submission. See docs/MAINNET-DEPLOYMENT.md before any cutover.
+address on its review screen. Mainnet mode requires your own official Swap node,
+fully synchronized on this computer (about 49 GB of SSD space for its blockchain
+and growing; see
+https://github.com/TheSummerTriangle/tst-swap-micropool/blob/main/docs/NODE-SETUP.md),
+durable SQLite persistence, a persistent listening port (loopback default) and
+an explicit `--live-submit-blocks` opt-in for block submission.
+See docs/MAINNET-DEPLOYMENT.md before any cutover.
 
 Downloads (release page):
   https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access

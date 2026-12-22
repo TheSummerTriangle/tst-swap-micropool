@@ -11,8 +11,7 @@ Native Windows package status:
   server, read-only console render, clean shutdown). The Winsock/WSAPoll server
   transport and interactive Mocha console terminal path are implemented for
   Windows. This is an unsigned Early Access package, not production-ready; the
-  full MP-007B W-1..W-3 qualification and MP-011 endurance/production gates
-  remain open. See docs/DISTRIBUTION.md and docs/RELEASE-GATES.md.
+  full Windows qualification and the endurance and production gates remain open. See docs/DISTRIBUTION.md and docs/RELEASE-GATES.md.
 
 Windows commands:
 
@@ -45,10 +44,13 @@ log; closing that terminal stops the owned server gracefully. The standalone
 `server` and read-only `monitor` commands remain available. The setup wizard
 supports mock/test, live-isolated testnet/fakechain and
 explicit mainnet opt-in. It writes schema-v1 JSON only, starts nothing and
-never asks for a private key or seed. Mainnet mode requires an operator-run
-local synchronized Swap daemon on loopback, durable persistence, a persistent
-listening port (loopback default) and explicit `--live-submit-blocks` opt-in
-for submission. See docs\MAINNET-DEPLOYMENT.md before any cutover.
+never asks for a private key or seed. Mainnet mode requires your own official
+Swap node, fully synchronized on this computer (about 49 GB of SSD space for
+its blockchain and growing; see
+https://github.com/TheSummerTriangle/tst-swap-micropool/blob/main/docs/NODE-SETUP.md),
+durable persistence, a persistent listening port (loopback default) and an
+explicit `--live-submit-blocks` opt-in for submission.
+See docs\MAINNET-DEPLOYMENT.md before any cutover.
 
 Package contents:
   Server and Mocha console executables, setup wizard, Windows launchers,

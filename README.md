@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="#performance">Performance</a> &nbsp;·&nbsp;
   <a href="#requirements">Requirements</a> &nbsp;·&nbsp;
+  <a href="#performance">Performance</a> &nbsp;·&nbsp;
   <a href="docs/README.md">Documentation</a>
 </p>
 
@@ -33,6 +33,9 @@
 
 ## Quick start
 
+> **Mining mainnet needs your own Swap node**, fully synchronized and running on the same computer, plus about **49 GB** of SSD space for its blockchain (growing; keep 100 GB free).
+> Start with **[Set up your Swap node](docs/NODE-SETUP.md)**. Mock mode needs none of this.
+
 Extract the package, open a terminal in its folder and run setup. The wizard writes a local configuration file and starts nothing.
 `launch` then runs the pool and shows the console in the same terminal; closing the terminal stops it gracefully.
 
@@ -50,11 +53,11 @@ Extract the package, open a terminal in its folder and run setup. The wizard wri
 .\tst-swap-micropool.cmd launch --config micropool-config.json
 ```
 
-- **Just looking around?** Choose **Mock** in setup. It uses packaged fixtures and needs no node or miner.
-- **Mining mainnet?** Choose **Mainnet** (option `3`). It needs your synchronized node, durable storage and a fixed listen port: read [Mainnet deployment](docs/MAINNET-DEPLOYMENT.md) first.
-- **Then connect the miner.** In TST Swap Miner's setup, enter the pool's host and port and a worker name as the login. The pool pays to the address in its own configuration.
+- **Just looking around?** Choose **Mock** in setup. It uses packaged sample data and needs no node or miner.
+- **Mining mainnet?** Choose **Mainnet** (option `3`). It needs your synchronized node, your public address, durable storage and a fixed listening port: read [Mainnet deployment](docs/MAINNET-DEPLOYMENT.md) first.
+- **Then connect the miner.** In TST Swap Miner's setup, enter the pool's `host:port` and a worker name as the login. The pool pays to the address in its own configuration.
 
-Full walkthrough: [Quick start guide](docs/QUICK-START.md).
+Full walkthrough: [Quick start guide](docs/QUICK-START.md). Something not working? See [Troubleshooting](docs/TROUBLESHOOTING.md).
 
 ## The Mocha console
 
@@ -82,7 +85,7 @@ Quitting an integrated `launch` session stops the pool; quitting a standalone mo
   <img src="docs/assets/showcase/architecture.svg" alt="Architecture diagram: TST Swap Miner sends jobs and shares to TST Swap MicroPool over the MicroPool pool protocol; MicroPool talks to your own Swap node over JSON-RPC; the node connects to the Swap network." width="440">
 </p>
 
-Your node is the pool's only link to the Swap network. Design details: [architecture](docs/ARCHITECTURE.md).
+Your node is the pool's only link to the Swap network, so it must be synchronized before the pool can give out work. Setup: [Set up your Swap node](docs/NODE-SETUP.md). Design details: [architecture](docs/ARCHITECTURE.md).
 
 ## Performance
 
@@ -107,12 +110,14 @@ Method and more results: [performance](docs/PERFORMANCE.md) and the [release not
 
 ## Requirements
 
-| Platform | Status |
+| | Needed for |
 |---|---|
-| **Linux x86_64** | Full test suite runs in release CI; package integrity and smoke checks pass. The primary development platform. |
-| **Windows x64** | Native build, essential regression checks and package smoke pass. Full Windows qualification is still open. |
+| **Linux x86_64** or **Windows x64** | The pool. No GPU, CUDA toolkit or installer |
+| **The official Swap node** (`swapd`, release v3.4.1), **running and fully synchronized on the same computer** | Mainnet. Not needed for Mock mode. Get it from [Swap's releases](https://github.com/swap-dev/swap/releases); steps in [Set up your Swap node](docs/NODE-SETUP.md) |
+| **An SSD with 100 GB or more free** | The node's blockchain: about **49 GB** on 2026-12-22 and growing, roughly 6 GB a year ([how this was measured](docs/NODE-SETUP.md#storage-and-sync-time)) |
+| **Your public Swap address and a fixed port** | Mainnet. Never a private key or seed |
 
-No GPU needed. **Mock** mode needs nothing else; mainnet needs your own synchronized Swap node on the same machine, durable storage and a fixed listen port. Open gates: [release gates](docs/RELEASE-GATES.md).
+Platform status: **Linux** runs the full test suite in release CI and passes package integrity and smoke checks. **Windows** passes the native build, essential regression checks and package smoke; full Windows qualification is still open. Open gates: [release gates](docs/RELEASE-GATES.md).
 
 ## TST Swap Miner
 
@@ -123,8 +128,8 @@ Together they make a self-hosted stack from GPU to node.
 
 ## Documentation
 
-[Installation](docs/INSTALLATION.md) · [Quick start](docs/QUICK-START.md) · [Mainnet deployment](docs/MAINNET-DEPLOYMENT.md) · [Server configuration](docs/SERVER-CONFIGURATION.md) ·
-[Mocha console](docs/CONSOLE.md) · [Architecture](docs/ARCHITECTURE.md) · [Release notes](docs/RELEASE-NOTES-0.1.0.md) · [**All documentation**](docs/README.md)
+[Swap node setup](docs/NODE-SETUP.md) · [Installation](docs/INSTALLATION.md) · [Quick start](docs/QUICK-START.md) · [Mainnet deployment](docs/MAINNET-DEPLOYMENT.md) · [Server configuration](docs/SERVER-CONFIGURATION.md) ·
+[Mocha console](docs/CONSOLE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Release notes](docs/RELEASE-NOTES-0.1.0.md) · [**All documentation**](docs/README.md)
 
 ## Support
 

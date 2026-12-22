@@ -1,11 +1,15 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# MP-003 server configuration
+# Server configuration
 
-`mp-micropool-server` exposes explicit command-line configuration for isolated
-development only. Unknown flags, missing values, invalid numbers and unsafe
-combinations fail before any listener is created. Configuration errors print a
-message to stderr and exit with code **2**. `--help` prints usage and exits 0
-without binding.
+Every option of `mp-micropool-server`, with its default and validation rule.
+Most people never type these: the setup wizard writes the same settings to a JSON file
+([Quick start](QUICK-START.md)), and `--config` reads it. Command-line options after `--config` override the file.
+
+Unknown flags, missing values, invalid numbers and unsafe combinations fail before any listener is created.
+Configuration errors print a message to stderr and exit with code **2**. `--help` prints usage and exits 0 without binding.
+
+**Running a mainnet pool?** You need [Mainnet mode](#mainnet-mode), [Configuration file and telemetry snapshot](#configuration-file-and-telemetry-snapshot) and [Persistence options](#persistence-options).
+The sections on mock and live-isolated modes are for testing and development.
 
 ## Required safety switches
 
@@ -21,11 +25,8 @@ The executable reports the actual bound port for test orchestration on stdout:
 {"event":"listening","address":"127.0.0.1","port":41235,"mode":"mock","daemon_submission":false}
 ```
 
-There is no live daemon URL, production wallet/credential, submitblock
-endpoint, TLS option, LAN exposure flag or production authentication option in
-MP-003. MP-004 adds only an isolated loopback **mock RPC** source
-(`--mock-rpc-port`; see below); live daemon configuration and submission remain
-absent.
+Mock and live-isolated modes stay on loopback with an ephemeral port. Mainnet mode, below, is the only mode with a persistent port, a private-network bind, a real node address and block submission.
+There is no TLS or authentication option: the mining protocol is plain TCP, so keep the listener on a network you control.
 
 ## Mock template fixture selection
 
@@ -60,7 +61,7 @@ and a fixture error message.
 | Flag | Config field | Default | Rule |
 |---|---|---|---|
 | `--auth-timeout-ms N` | `auth_timeout_ms` | `5000` | positive; monotonic; unauthenticated connections closed |
-| `--idle-timeout-ms N` | `idle_timeout_ms` | `600000` | positive; monotonic; authenticated idle connections closed. Was `30000` before MP-008C, which dropped working miners that were silent between shares (the legacy protocol has no keepalive) |
+| `--idle-timeout-ms N` | `idle_timeout_ms` | `600000` | positive; monotonic; authenticated idle connections closed. Was `30000` in earlier builds, which dropped working miners that were silent between shares (the legacy protocol has no keepalive) |
 | `--job-ttl-ms N` | `job_ttl_ms` | `120000` | `0` disables; monotonic job expiry retires jobs fail-closed |
 | `--template-ttl-ms N` | `template_ttl_ms` | `0` | `0` disables; monotonic current-template expiry retires active jobs |
 | `--protocol-error-limit N` | `protocol_error_limit` | `16` | `1..4096`; connection closed after excess protocol errors |
@@ -113,7 +114,7 @@ instead of being dropped or closing the session.
 | `--initial-wire-counter N` | `initial_wire_counter` | `0` | same |
 
 These preserve normal monotonic behavior at defaults and exist to qualify
-fail-closed exhaustion paths. Persistent restart-safe epochs remain MP-006.
+fail-closed exhaustion paths. Persistent, restart-safe epochs are handled by [persistence](#persistence-options).
 
 ## Logging verbosity
 
@@ -142,9 +143,9 @@ listener restrictions, shutdown metrics and invalid-configuration cases are
 covered by `tests/check_server_cli.py` and `mp-server-core-tests`.
 
 
-## MP-004 isolated mock daemon bridge configuration
+## Mock node bridge options
 
-MP-004 adds an optional mock Swap RPC template source to the same headless
+These options add an optional mock Swap RPC template source to the same headless
 executable. It is **isolated mock infrastructure only**: the endpoint must be a
 literal IPv4 loopback address and a nonzero ephemeral mock port, `--mock-mode`
 is still mandatory, the listener is still loopback ephemeral port 0, and no
@@ -165,8 +166,8 @@ never committed.
 | `--status-stale-ms N` | `status_stale_ms` | `2000` | Positive status staleness window |
 | `--template-freshness-ms N` | `template_freshness_ms` | `5000` | Positive authoritative template freshness window |
 | `--outage-invalidate-ms N` | `outage_invalidate_ms` | `3000` | Positive sustained-outage invalidation threshold |
-| `--template-timestamp-tolerance-ms N` | `template_timestamp_tolerance_ms` | `15000` | MP-008B. A polled template that differs from the *published* one only by a header timestamp at most N ms (whole seconds) later is a refresh of the published work, not a new job. `0` republishes on every timestamp change; maximum `120000`. See `TEMPLATE-LIFECYCLE.md` |
-| `--timestamp-refresh-grace-ms N` | `timestamp_refresh_grace_ms` | `30000` | MP-008D1. Bounded monotonic grace after a timestamp-only template refresh during which the session's immediately preceding job stays share-creditable (`reserved_timestamp_predecessor`). One predecessor per session; original job TTL caps the deadline; cleared on expiry, further refresh, successor retirement/reorg/template/authority change, session close or replay saturation. `0` disables predecessor credit; maximum `600000`. Candidate stays `same_parent_superseded` with canonical-chain check |
+| `--template-timestamp-tolerance-ms N` | `template_timestamp_tolerance_ms` | `15000` | A polled template that differs from the *published* one only by a header timestamp at most N ms (whole seconds) later is a refresh of the published work, not a new job. `0` republishes on every timestamp change; maximum `120000`. See `TEMPLATE-LIFECYCLE.md` |
+| `--timestamp-refresh-grace-ms N` | `timestamp_refresh_grace_ms` | `30000` | Bounded monotonic grace after a timestamp-only template refresh during which the session's immediately preceding job stays share-creditable (`reserved_timestamp_predecessor`). One predecessor per session; original job TTL caps the deadline; cleared on expiry, further refresh, successor retirement/reorg/template/authority change, session close or replay saturation. `0` disables predecessor credit; maximum `600000`. Candidate stays `same_parent_superseded` with canonical-chain check |
 | `--retry-initial-ms N` | `retry_initial_ms` | `100` | Positive initial retry backoff |
 | `--retry-max-ms N` | `retry_max_ms` | `2000` | `>= retry-initial-ms`, bounded max 3600000 |
 | `--max-rpc-response-bytes N` | `max_rpc_response_bytes` | `4194304` | 1 KiB..16 MiB bounded response body |
@@ -176,7 +177,7 @@ never committed.
 | `--max-http-header-line-bytes N` | `max_http_header_line_bytes` | `8192` | 64 B..header-bytes |
 | `--max-pending-bridge-events N` | `max_pending_bridge_events` | `32` | 1..1024 bounded owner handoff queue |
 | `--max-pending-template-bytes N` | `max_pending_template_bytes` | `8388608` | 1..256 MiB bridge pending template budget |
-| `--max-aggregate-template-bytes N` | `max_aggregate_template_bytes` | `33554432` | Server aggregate unique retained immutable template snapshot byte budget (1 B..1 GiB); see `DAEMON-BRIDGE.md` for MP-004-R1 Option B scope (retained snapshots only; bridge/worker transients are separately bounded/reported) |
+| `--max-aggregate-template-bytes N` | `max_aggregate_template_bytes` | `33554432` | Server aggregate unique retained immutable template snapshot byte budget (1 B..1 GiB); see `DAEMON-BRIDGE.md` for its scope (retained snapshots only; bridge and worker transients are separately bounded and reported) |
 
 The bridge uses bounded strings/int arithmetic, strict HTTP/JSON parsing as
 documented in `RPC-CONTRACT.md`/`DAEMON-BRIDGE.md`, and exactly one bounded
@@ -185,7 +186,7 @@ in its listening line when enabled, always with `"daemon_submission":false`, and
 prints machine-readable `"event":"bridge_telemetry"` on shutdown alongside
 metrics. No additional runtime or library is required.
 
-MP-004-R1 adds no new CLI flags or configuration fields. Existing freshness
+No further flags exist for tip authority. The existing freshness
 values define the independent authoritative tip-authority lease
 (`status_stale_ms`), template/work freshness (`template_freshness_ms`) and
 outage invalidation (`outage_invalidate_ms`); absolute tip-authority and hard
@@ -197,7 +198,7 @@ immutable snapshots; RPC response (`--max-rpc-response-bytes`), JSON arena
 worker result queue are separate bounded resource classes. Strict combined peak
 process memory enforcement is OPEN for production.
 
-MP-004-R2 adds no CLI flags or configuration fields. Every bridge work deadline
+No flags are needed for lease binding either. Every bridge work deadline
 is paired with an exact immutable template lease identity (`template_id` plus
 the snapshot content digest); status-only events update only the matching
 admitted current template while its work is unexpired. Rejected/superseded/
@@ -206,9 +207,9 @@ observable via `work_lease_identity_mismatches`/`work_lease_ignored`) instead of
 renewing or resurrecting work.
 
 
-## MP-005 isolated mock submission options
+## Mock submission options
 
-All MP-005 submission options are isolated mock-only and validated with the
+All of these submission options are isolated mock-only and validated with the
 existing `--mock-mode`/loopback/ephemeral listener restrictions:
 
 - `--mock-submit-blocks` requires `--mock-rpc-port` (literal loopback,
@@ -233,7 +234,7 @@ existing `--mock-mode`/loopback/ephemeral listener restrictions:
   lifecycle metrics are always labeled mock. No live daemon, mainnet or
   production listener option exists.
 
-## MP-005-R1 mock isolation and saturation options
+## Mock isolation and saturation options
 
 `--mock-submission-expected-block-hash` must select one of the independently
 pinned approved historical fixture canonical block hashes (16276122/16276123/
@@ -247,9 +248,9 @@ reuse/template broadcasts/pending pushes/share credit with no automatic
 in-process unpause. Read-only RPC remains on `/json_rpc`.
 
 
-## MP-006 durable persistence options
+## Persistence options
 
-MP-006 adds optional durable SQLite persistence for candidate ledger, submission
+Optional durable SQLite persistence for candidate ledger, submission
 intentions, reconciliation evidence, nonce epochs and crash recovery. All options
 are disabled by default (`--persistence-enabled` required):
 
@@ -277,14 +278,14 @@ are disabled by default (`--persistence-enabled` required):
 | `--persistence-busy-timeout-ms N` | `persistence_busy_timeout_ms` | `5000` | SQLite busy timeout (ms) |
 | `--persistence-max-page-count N` | `persistence_max_page_count` | `0` | 0=SQLite default; positive bounds database pages (SQLITE_FULL) |
 
-Storage saturation behavior (corrected in MP-006-R3; in R2 this statement was false: the bounds were neither enforced on write nor connected to the pause, AUD-P1-02/AUD-P3-01):
+Storage saturation behavior:
 - Each durable bound is enforced inside its write transaction (N commits, N+1 is refused and rolled back with `rejected_storage_bound`). Mining pauses dynamically while fewer than `persistence_admission_reserve` candidate/template/attempt slots (or `reserve*8` evidence rows) remain, so a found block can always be admitted, attempted and reconciled; it resumes when retention frees room. Submission of already-admitted candidates is not paused
 - Existing admitted candidates, dedup identities, and evidence are preserved
 - No silent eviction of unresolved candidates
 - Read-only reconciliation continues where possible
 - Critical persistence failure (disk full, corruption, permission denied) → explicit unhealthy state, unsafe permits revoked
 
-Recovery (MP-006-R2):
+Recovery:
 - Explicit creation vs interrupted initialization vs valid existing database vs
   missing/corrupt committed allocation state; missing/corrupt nonce/safety/schema
   state fails closed with diagnostics; schema+initial epoch 0 atomic.
@@ -297,7 +298,7 @@ Recovery (MP-006-R2):
   unattempted admitted candidates are preserved but not auto-resubmitted;
   recovered controller keeps actual transport lifetime and fresh controller
   lifetime, issues reconciliation queries and accepts fresh new candidates.
-- Durable saturation latch restored/reconstructed and mining pause preserved. **Superseded in MP-006-R3:** the latch is an operator alarm only; the pause follows current capacity (AUD-P1-04).
+- Durable saturation latch restored/reconstructed and mining pause preserved. The latch is an operator alarm only; the pause follows current capacity.
 - Empty v1 migrates explicitly; v1 with data fails closed; newer schema rejected.
 
 Limitations:
@@ -305,7 +306,7 @@ Limitations:
 - Physical power-loss qualification NOT RUN (process-crash only)
 - Live daemon/mainnet, production listeners, Windows, multi-tx fixtures remain OPEN/NOT RUN
 
-## MP-006-R3 options and validation changes
+## Persistence validation and migration options
 
 | Flag | Config field | Default | Rule |
 |---|---|---|---|
@@ -321,10 +322,10 @@ Limitations:
 | `--persistence-critical-reserve N` | `persistence_critical_reserve` | `16` | Queue slots reserved for critical writes; `>= 4` and below both queue bounds |
 | `--persistence-admission-reserve N` | `persistence_admission_reserve` | `2` | `>= 1`; durable headroom (candidates, templates, attempts, `N*8` evidence rows) kept before mining pauses |
 | `--persistence-acknowledge-saturation` | `persistence_acknowledge_saturation` | `false` | Operator acknowledgement: clears the durable storage-saturation **alarm** at open (it no longer pauses mining by itself). Never deletes data or touches nonce state |
-| `--persistence-acknowledge-legacy-migration` | `persistence_legacy_migration_acknowledged` | `false` | R4/N-01: acknowledge a legacy v1/v2/v3 database has no trustworthy nonce provenance. Requires the floor below; refused alone |
-| `--persistence-legacy-migration-nonce-floor E` | `persistence_legacy_migration_nonce_floor` | unset | R4/N-01: floor strictly above every epoch the legacy database ever used (`<= 2147483647`). Requires the acknowledgement; refused alone |
+| `--persistence-acknowledge-legacy-migration` | `persistence_legacy_migration_acknowledged` | `false` | Acknowledge a legacy v1/v2/v3 database has no trustworthy nonce provenance. Requires the floor below; refused alone |
+| `--persistence-legacy-migration-nonce-floor E` | `persistence_legacy_migration_nonce_floor` | unset | Floor strictly above every epoch the legacy database ever used (`<= 2147483647`). Requires the acknowledgement; refused alone |
 
-Startup validation added in R3 (fail with exit code 2 and an actionable
+Startup validation (fails with exit code 2 and an actionable
 message, before any database write):
 
 - persistence requires WAL and `synchronous=FULL` (not configurable off);
@@ -334,10 +335,9 @@ message, before any database write):
   `persistence_admission_reserve`, and `persistence_max_total_chain_evidence`
   must exceed `persistence_admission_reserve * 8`: a configuration whose soft
   limits are reached on an empty database could never issue work;
-- the R2 behaviors of mock submission without persistence and of a
-  `--nonce-epoch` that bypassed the durable reservation are removed.
+- mock submission without persistence, and a `--nonce-epoch` that bypasses the durable reservation, are not accepted.
 
-The mining pause is dynamic (see `PERSISTENCE.md`, "MP-006-R3"): reasons
+The mining pause is dynamic (see `PERSISTENCE.md`): reasons
 `persistence_failed`, `hot_ledger_capacity`, `serialized_block_capacity`,
 `unknown_outcome_capacity`, `reconciliation_work_capacity` and the durable
 soft-limit reasons (`durable_candidate_capacity_reserve`,
@@ -356,25 +356,23 @@ than waiting for another template publication; the resume log includes
 persistence backpressure uses a bounded retry instead of an immediate owner
 loop.
 
-## MP-006-R4 migration and retired-capacity validation
+## Migration and retired-capacity validation
 
-- A schema v1/v2 database, or a schema v3 database without the R4 provenance
+- A schema v1/v2 database, or a schema v3 database without the provenance
   marker, is refused with `unsafe_migration_refused` before any epoch is
-  reserved or mining work is issued. See `NONCE-EPOCHS.md` and
-  `receipts/mp-006-r4/N-01-MIGRATION-PROVENANCE.md`. A recognized schema v4
+  reserved or mining work is issued. See `NONCE-EPOCHS.md`. A recognized schema v4
   database migrates transactionally to v5 on open without changing its
   provenance or floor.
 - A supported upgrade requires both `--persistence-acknowledge-legacy-migration`
   and `--persistence-legacy-migration-nonce-floor E`; either alone is a
   configuration error. The floor must be strictly greater than every epoch the
-  database ever used (for R2 `--nonce-epoch 3`, use `E=4`).
+  database ever used (if it last used `--nonce-epoch 3`, use `E=4`).
 - Active candidate/intention/attempt/evidence capacity no longer counts
   archived rows. `--persistence-max-archived-candidates` bounds retired rows
   (oldest pruned transactionally); `--persistence-max-candidate-tombstones`
   bounds the compact canonical identities that preserve duplicate protection.
   When tombstone capacity is reached, archival fails closed with an explicit
-  diagnostic; raise the bound, never delete tombstones or nonce state. See
-  `receipts/mp-006-r4/N-02-RETIRED-CAPACITY.md`.
+  diagnostic; raise the bound, never delete tombstones or nonce state.
 - Before migration, set `--persistence-max-archived-candidates` at least as
   high as the existing archived row count, and ensure the tombstone bound
   can hold all migrated identities. For example, 9,998 archived rows require
@@ -386,13 +384,13 @@ loop.
   durable history or reset nonce state to work around the refusal.
 
 
-## MP-008A live-isolated daemon bridge (opt-in, read-side only)
+## Live-isolated mode
 
-`--live-isolated` replaces `--mock-mode` and selects the MP-004 bridge pointed
+`--live-isolated` (developers; read-only unless submission is enabled below) replaces `--mock-mode` and selects the node bridge pointed
 at an operator-run **isolated** Swap daemon (testnet or regtest/fakechain) on
 loopback. It does **not** relax the miner-facing listener (loopback literal,
-ephemeral port 0) and provides **no** block submission of any kind. Full
-findings, gaps and the MP-008B prerequisites are in `LIVE-ISOLATED.md`.
+ephemeral port 0) and provides **no** block submission of its own. Details are in
+`LIVE-ISOLATED.md`.
 
 | Flag | Default | Rule |
 |---|---|---|
@@ -406,7 +404,7 @@ findings, gaps and the MP-008B prerequisites are in `LIVE-ISOLATED.md`.
 Rejected combinations (exit 2, before any listener exists): `--live-isolated`
 with `--mock-mode`, any `--mock-rpc-*` option or `--mock-submit-blocks`;
 `--daemon-*` options without `--live-isolated`; non-loopback daemon hosts.
-All polling, freshness, retry and size flags in the MP-004 table above apply
+All polling, freshness, retry and size flags in the mock node bridge table above apply
 unchanged. The listening line reports
 `"mode":"live_isolated","template_source":"live_isolated_bridge","daemon_submission":false`,
 and shutdown telemetry lines are labelled `live_isolated_*`.
@@ -415,7 +413,7 @@ A daemon started with `--rpc-login` answers HTTP 401 (digest authentication,
 unsupported); the bridge reports this in `last_error`. Run the isolated daemon
 without a login, bound to loopback.
 
-## MP-008D2 live-isolated block submission (separate opt-in)
+## Live-isolated block submission
 
 Default `--live-isolated` remains read-only. Adding `--live-submit-blocks`
 explicitly enables controlled `submitblock` against the isolated daemon:
@@ -430,7 +428,7 @@ explicitly enables controlled `submitblock` against the isolated daemon:
 | default/mock | `--mock-submit-blocks` remains rejected in live mode; mock submission unchanged and fixture-pinned |
 
 
-## MP-010A explicit mainnet mode (personal self-hosted solo pool)
+## Mainnet mode
 
 `--mainnet` is an explicit opt-in mode for personal self-hosted solo mainnet
 mining, mutually exclusive with `--mock-mode` and `--live-isolated`. It never
@@ -460,9 +458,9 @@ schema-v1 JSON and redacts the public address on review. Deployment, migration
 and rollback steps are in [MAINNET-DEPLOYMENT.md](MAINNET-DEPLOYMENT.md).
 
 
-## MP-009 local configuration file and telemetry snapshot
+## Configuration file and telemetry snapshot
 
-MP-009 adds two opt-in operator presentation options without changing the
+These opt-in operator options without changing the
 isolated listener or submission boundaries:
 
 | Flag | Default | Rule |

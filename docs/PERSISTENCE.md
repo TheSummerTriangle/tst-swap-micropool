@@ -9,7 +9,7 @@ MP-006 implements durable storage and crash-safe recovery for TST MicroPool. The
 
 ### Storage Backend
 
-**SQLite 3.46.1** in WAL (Write-Ahead Logging) mode with `synchronous=FULL`:
+**SQLite 3.55.0** in WAL (Write-Ahead Logging) mode with `synchronous=FULL`:
 - Single-writer transactional architecture matching the server's single-owner event loop
 - Atomic commits with `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK`
 - Automatic crash recovery on database open

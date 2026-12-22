@@ -183,6 +183,9 @@ required = [
     (r"docs/ARCHITECTURE\.md", "architecture link"),
     (r"docs/SERVER-CONFIGURATION\.md", "configuration link"),
     (r"docs/MAINNET-DEPLOYMENT\.md", "mainnet deployment link"),
+    (r"docs/NODE-SETUP\.md", "Swap node setup link"),
+    (r"(?i)needs your own swap node", "Swap node requirement"),
+    (r"docs/TROUBLESHOOTING\.md", "troubleshooting link"),
     (r"docs/RELEASE-GATES\.md", "release gates link"),
     (r"docs/LICENSE-AUDIT\.md", "license audit link"),
 ]

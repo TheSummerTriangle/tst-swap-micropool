@@ -7,6 +7,8 @@ pool for Swap (XWP), designed to pair with TST Swap Miner. This
 release-signed and accompanied by the open qualification gates recorded in
 [RELEASE-GATES.md](RELEASE-GATES.md).
 
+Mainnet mining needs your own synchronized Swap node; see [Set up your Swap node](https://github.com/TheSummerTriangle/tst-swap-micropool/blob/main/docs/NODE-SETUP.md).
+
 ## Downloads
 
 Packages, `SHA256SUMS`, the provenance ZIP and the corresponding source are on the
@@ -38,7 +40,7 @@ licenses and retained mock fixtures.
 
 ## Measured comparison with the original MicroPool
 
-One controlled five-minute mainnet first-light comparison (MP-010B) used the
+One controlled five-minute mainnet comparison used the
 same Windows RTX 3080 12 GB miner, GPU, driver and loopback mainnet daemon
 (difficulty 8) across two ~300 s windows:
 
@@ -56,7 +58,7 @@ same Windows RTX 3080 12 GB miner, GPU, driver and loopback mainnet daemon
 observation, **not a benchmark campaign, endurance run or production
 qualification**. Block discovery is probabilistic; the new pool used more CPU
 and substantially less resident memory in this window.
-Source: `docs/receipts/mp-010b/comparison.md`.
+Source: the private qualification archive.
 
 ## Platform support and remaining limitations
 
@@ -64,13 +66,13 @@ Source: `docs/receipts/mp-010b/comparison.md`.
   and bounded package smoke pass. This is the primary qualified development
   platform.
 - **Windows x64:** native MSVC x64 Release build, essential Windows regression
-  checks and native package smoke pass in CI. Full **MP-007B W-1..W-3** Windows
-  qualification remains open (clean Debug build, warning-free acceptance, full
-  all-C++-target Windows CTest, applicable sanitizer/qualification runs and
-  independent W-3 receipt review).
-- **MP-011 remains open/not run:** seven-day endurance, restart/reorg/failure
-  drills, physical power-loss qualification and the operator production gate
-  were not performed.
+  checks and native package smoke pass in CI. Full Windows
+  qualification remains open (clean Debug build, warning-free acceptance, the
+  full Windows test suite, applicable sanitizer and qualification runs and
+  independent receipt review).
+- **Endurance and production qualification remain open:** seven-day endurance,
+  restart, reorganization and failure drills, physical power-loss qualification
+  and the operator production gate were not performed.
 - **Unsigned:** no release signing key exists or was used; verify downloads
   against the release `SHA256SUMS` and in-package `SHA256SUMS`/`manifest.json`.
 - **Not production-ready:** previously open protocol, persistence and

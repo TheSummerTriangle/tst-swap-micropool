@@ -1,16 +1,11 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# MP-009 / MP-009R1 / MP-009R2 Mocha MicroPool console and setup wizard
+# Mocha console and setup wizard
 
-MP-009 adds an optional, lightweight terminal interface for TST Swap MicroPool
-that sisters TST Miner's Catppuccin Mocha console. MP-009R1 completes the
-remaining terminal panels (server resources, share latency, block discovery
-history, network estimates, storage sizes), restores the approved TST text
-startup logo and persists display preferences. MP-009R2 compacts the block
-history into a paginated single-row-per-block table by default (ten recent
-entries per page) and retains expanded per-block details through the existing
-compact/detailed toggle. It reuses the existing server, bridge, block-lifecycle
-and persistence telemetry; it does not change consensus, proof verification,
-share accounting, block submission authority or the headless service boundary.
+The terminal side of TST Swap MicroPool: a lightweight, read-only console in the same Catppuccin Mocha style as TST Swap Miner, and a first-run setup wizard.
+It shows pool, performance, shares, blocks, node and storage state, remembers your display preferences, and shows block history as a compact, paginated table with an expanded per-block view.
+It reuses the server's existing telemetry. It does not change consensus, proof verification, share accounting, block submission or the headless service boundary.
+
+Everyday use is in the [Quick start](QUICK-START.md#3-read-the-console); this page is the full reference.
 
 ## Boundaries
 
@@ -226,7 +221,7 @@ the server snapshot writer, monitor parser and tests:
   by the 32-cycle yield and labeled with the legacy basis so they are not
   misinterpreted as already-physical g/s. A v1 snapshot re-serialized by the
   current monitor is emitted as schema v2.
-- MP-009R1 fields included in schema v2 (and accepted as additive fields in
+- Server-resource, share-latency and block-discovery fields included in schema v2 (and accepted as additive fields in
   legacy v1): `process`, `capacity`, `snapshot_interval_ms`, pool
   `share_latency_{samples,last_ns,avg_ns,p95_ns,max_ns}`, worker
   `last_activity_age_ms`, and block `discovered_unix_ms`. Missing measurements
@@ -314,16 +309,16 @@ miner, listener, lease or daemon connection is started. Cancel or Ctrl+C before
 the final confirmation writes nothing. See
 [MAINNET-DEPLOYMENT.md](MAINNET-DEPLOYMENT.md).
 
-## Tests and previews
+## How the console is tested, and previews
 
 - Unit/rendering/model/wizard tests: `mp-console` (`tests/unit/console_tests.cpp`)
-  covers schema v2/legacy-v1 round-trip including the MP-009R1 additive fields and
-  MP-010A `mainnet`/mainnet-block labels and wizard config,
+  covers schema v2/legacy-v1 round-trip including the server-resource, latency and discovery fields and
+  the `mainnet` and mainnet-block labels and wizard config,
   40/60/80/100 width and ASCII/color assertions, approved text logo, stale
   telemetry warning, server latency/network RTT distinction, network estimates
   and unavailable handling, preference save/load, semantic labels,
   quiet-by-default notification toggles, wizard redaction, cancellation, atomic
-  save and strict config loading/CLI parsing. MP-009R2 adds block-history
+  save and strict config loading/CLI parsing. Block-history tests cover
   table/pagination/detailed-toggle/archived-vs-live confirmation checks at
   narrow and wide widths.
 - Short executable smoke: `mp-console-cli` (`tests/check_console_cli.py`) starts
@@ -332,14 +327,12 @@ the final confirmation writes nothing. See
   and verifies the pool continues, runs the CLI wizard, and verifies clean
   server shutdown plus the final stopped snapshot.
 - Normal CI runs the complete existing suite plus these tests. No benchmark
-  campaign, sanitizer matrix or endurance run is part of MP-009.
-- Generated previews: [MP-009-CONSOLE-PREVIEWS.md](MP-009-CONSOLE-PREVIEWS.md)
+  campaign, sanitizer matrix or endurance run is part of these checks.
+- Generated previews: [Console previews](MP-009-CONSOLE-PREVIEWS.md)
   and `docs/previews/mp009/` (ANSI `.ansi` and ASCII/colorless `.txt` at
   40/60/80/100 columns, plus setup screens).
 
-## Not in this slice
+## Not included
 
-Embedded local web dashboard, minimal HTTP management API, GPU/power/energy
-telemetry, packaging (MP-010), production deployment and endurance
-qualification (MP-011) remain future work. MP-008 Observatory integration keeps
-its existing loopback-only design boundary.
+An embedded local web dashboard, an HTTP management API and GPU, power or energy telemetry are not part of the console. The monitor never reads miner telemetry; Observatory integration keeps its loopback-only design boundary.
+Production deployment and endurance qualification remain open: see [Release gates](RELEASE-GATES.md).

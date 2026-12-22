@@ -1,9 +1,11 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # TST Swap MicroPool 0.1.0-early-access Early Access — public publication plan
 
-Status: **prepared; not executed.** This repository, its visibility, its
-history and the draft release remain unchanged pending owner approval.
-Publication is coordinated with TST Swap Miner.
+Status: **executed; kept as a historical record.** The 0.1.0-early-access
+pre-release was published on 2026-12-21 and this repository is public. The
+checklist below is the plan as it was written before publication, and it is not
+current user documentation.
+Publication was coordinated with TST Swap Miner.
 
 ## Product identity
 

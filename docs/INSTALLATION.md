@@ -1,13 +1,12 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Installation
 
-TST Swap MicroPool is a folder you extract. There is no installer, no service
-and nothing to configure system-wide. Your configuration and SQLite database
-paths are chosen by you.
+TST Swap MicroPool is a folder you extract. There is no installer, no service and nothing to configure system-wide.
+You choose where your configuration and database live.
 
 > [!NOTE]
-> **0.1.0-early-access** is an unsigned preview, not production-ready; open gates are in [RELEASE-GATES.md](RELEASE-GATES.md).
-> To build from source instead, see [DISTRIBUTION.md](DISTRIBUTION.md).
+> **0.1.0-early-access** is an unsigned preview, not production-ready; open gates are in [Release gates](RELEASE-GATES.md).
+> To build from source instead, see [Distribution](DISTRIBUTION.md).
 
 ## Download
 
@@ -21,10 +20,11 @@ Each package also contains its own `SHA256SUMS` and `manifest.json`.
 
 | | |
 |---|---|
-| **OS** | Linux x86_64 (Release CI complete suite and package smoke) or native Windows x64 (native MSVC Release build, essential regression checks and package smoke); see platform limitations below |
-| **CPU** | CPU-only share verification; no GPU or CUDA toolkit |
-| **Storage** | Embedded SQLite database path writable when persistence is enabled |
-| **Network** | Loopback default. Mainnet requires an operator-run local synchronized Swap daemon on loopback and a persistent listening port (loopback default, or explicit private RFC1918 LAN opt-in). Plain TCP without TLS/authentication; never expose to the internet |
+| **Operating system** | Linux x86_64 or Windows x64. Platform status is under [Platform support](#platform-support) |
+| **CPU** | Share verification runs on the CPU. No GPU or CUDA toolkit |
+| **Swap node (mainnet)** | Your own official Swap node, **running and fully synchronized on this computer**. Not needed for Mock mode. See [Set up your Swap node](https://github.com/TheSummerTriangle/tst-swap-micropool/blob/main/docs/NODE-SETUP.md) |
+| **Disk (mainnet)** | The node's blockchain is about **49 GB** today and grows; keep **100 GB or more free** on an SSD for it ([details](https://github.com/TheSummerTriangle/tst-swap-micropool/blob/main/docs/NODE-SETUP.md#storage-and-sync-time)). The pool's own database is small and needs a writable folder |
+| **Network** | Mainnet uses a fixed listening port: loopback by default, or a private home or office network address you opt in to. The mining protocol is plain TCP with no TLS or authentication, so never expose it to the internet |
 | **Also needed** | Only your public Swap receiving address. Never enter a private key, seed, wallet password or recovery phrase |
 
 ## Verify the package
@@ -66,27 +66,26 @@ executables beside themselves.
 
 ## First run
 
-Run `setup`, then `launch`; the [Quick start](QUICK-START.md) walks through both, including mock, isolated-testnet and mainnet modes.
-On Windows use the matching `.cmd` launchers (`tst-swap-micropool.cmd setup|launch|server|monitor`).
-Read [MAINNET-DEPLOYMENT.md](MAINNET-DEPLOYMENT.md) before any mainnet cutover.
+Run `setup`, then `launch`. The [Quick start](QUICK-START.md) walks through both.
+For mainnet, [set up your Swap node](https://github.com/TheSummerTriangle/tst-swap-micropool/blob/main/docs/NODE-SETUP.md) first, then read [Mainnet deployment](MAINNET-DEPLOYMENT.md).
+On Windows, use the matching `.cmd` launcher (`tst-swap-micropool.cmd setup|launch|server|monitor`).
 
 ## Update
 
 Download and verify the new package, extract it to a new folder and run it.
-Your configuration and SQLite database are separate files you choose; back up
-the database before schema-changing upgrades. The v4 to v5 schema migration is
-one-way, so preserve a verified backup for rollback.
+Your configuration and database are separate files you choose. Back up the database before an upgrade that changes its schema:
+the migration from schema v4 to v5 is one-way, so keep a verified backup for rollback.
 
 ## Remove
 
-Stop the server, then delete the extracted folder. Delete your configuration,
-SQLite database/WAL files and telemetry snapshot separately if you no longer
-need them. The pool installs no service and changes no system files by itself.
+Stop the pool, then delete the extracted folder. Delete your configuration, database files (`.db`, `-wal`, `-shm`) and telemetry snapshot separately if you no longer need them.
+The pool installs no service and changes no system files. Your Swap node and its blockchain are separate and are not touched.
 
-## Platform support and limitations
+## Platform support
 
-- **Linux x86_64:** the primary platform. Release CI runs the complete test suite, and the package is integrity-verified and smoke-tested.
-- **Windows x64:** native build, essential regression checks and package smoke pass. Full Windows qualification is still open; see
-  [DISTRIBUTION.md](DISTRIBUTION.md#windows-portability-status-and-remaining-blockers).
-- **Still open:** seven-day endurance, restart/reorg/failure drills, physical power-loss qualification and the operator production gate.
-  The release is unsigned and not production-ready. See [RELEASE-GATES.md](RELEASE-GATES.md).
+| Platform | Status |
+|---|---|
+| **Linux x86_64** | The primary platform. Release CI runs the complete test suite, and the package is integrity-verified and smoke-tested. |
+| **Windows x64** | Native build, essential regression checks and package smoke pass. Full Windows qualification is still open; see [Distribution](DISTRIBUTION.md#windows-portability-status-and-remaining-blockers). |
+
+Still open: seven-day endurance, restart, reorganization and failure drills, and physical power-loss qualification. The release is unsigned and not production-ready. See [Release gates](RELEASE-GATES.md).

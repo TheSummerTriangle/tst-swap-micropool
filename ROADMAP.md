@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # TST Swap MicroPool Roadmap
 
+> **Internal milestone log.** This is the maintainers' record of development increments, kept for reference. For what you can use today and what is still open, read the [README](README.md) and [Release gates](docs/RELEASE-GATES.md).
+
 Milestones are cumulative and each requires its own review, tests and receipts before the next begins. A milestone name is not authority to operate live infrastructure.
 
 | Phase | Scope | Status |

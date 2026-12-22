@@ -1,6 +1,10 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Architecture
 
+How TST Swap MicroPool is built and why. It is written for contributors and reviewers; operators can skip it.
+The sections follow the order in which the layers were designed (consensus, server, node bridge, block submission and storage), and each one records the decision and its invariants.
+For how to run the pool, see the [Quick start](QUICK-START.md) and [Mainnet deployment](MAINNET-DEPLOYMENT.md).
+
 ## Goals
 
 TST Swap MicroPool is a native, headless, personal solo-mining pool for Swap (XWP). The architecture prioritizes:
@@ -18,21 +22,21 @@ TST Swap MicroPool is a native, headless, personal solo-mining pool for Swap (XW
 
 ## Layers
 
-The core library `tst_micropool` keeps the following concerns independent. MP-001 implements only the portions marked implemented.
+The core library `tst_micropool` keeps the following concerns independent. All layers below are implemented.
 
-| Layer | Responsibility | Current status (MP-006) |
+| Layer | Responsibility | Status and code |
 |---|---|---|
 | **Transport framing** | Per-connection byte stream to bounded newline-delimited frames; optional CRLF; terminal malformed/oversized handling; no partial EOF dispatch | Implemented (`framing`) |
 | **Exact arithmetic** | Unsigned 128-bit integers/difficulty, exact decimal parse/format, comparison | Implemented (`integer`) |
 | **Protocol codec** | Strict JSON-RPC request validation and response/job encoding for `login`, `getjobtemplate`, `submit`; wire ID type/text preservation | Implemented (`protocol`) |
 | **Job model** | Immutable job/template binding, pool-assigned nonce8 allocation, generation registry, bounded history/ledger, stale/reorg/expiry/session classification | Implemented (`jobs`) |
-| **Block lifecycle** | Explicit block submission state machine; acceptance vs confirmation; unknown outcome reconciliation policy | MP-005 implemented (`block_lifecycle`, `block_submission`) |
-| **Consensus** | Cuckaroo29s cycle verification, proof packing/hashing, exact difficulty targets, parsed v11 block template/hashing-blob binding, immutable full template retention, exact full block construction, independent official Swap oracle | Implemented offline (`consensus`, `block_template`, `verification`); see `CONSENSUS.md`, `BLOCK-CONSTRUCTION.md` |
-| **Networking** | TCP listener/client transport, connection lifecycle, write queues and timeouts, loopback-first binding controls | MP-003 implemented (`server`, POSIX `poll` owner loop + guarded Windows `WSAPoll`; isolated mock/loopback only; no daemon client) |
-| **Daemon bridge** | Read-side Swap JSON-RPC status/template/header client, readiness, bounded polling/backoff, generation fencing, authoritative template admission/lifecycle/reorg detection; no submitblock | MP-004 read-side mock-RPC bridge implemented (`daemon_http`/`daemon_rpc`/`daemon_bridge`); live daemon qualification and MP-005 submission not implemented |
-| **Storage** | SQLite persistence for candidate ledger, submission intentions, reconciliation evidence, nonce epochs and crash recovery | **MP-006 implemented** (`persistence`, SQLite 3.46.1 WAL mode, single-writer) |
-| **Telemetry** | Instrumentation and loopback-only Observatory integration; separately attributed pool-verified and miner-reported data | Minimal in-process `ServerMetrics`/`PersistenceMetrics`/structured stderr diagnostics in MP-006; Observatory/dashboard remain MP-008/MP-009 |
-| **Presentation** | Embedded local dashboard with Catppuccin Mocha identity | Not implemented (MP-009); no HTTP dashboard/monitoring service in MP-006 |
+| **Consensus** | Cuckaroo29s cycle verification, proof packing/hashing, exact difficulty targets, parsed v11 block template/hashing-blob binding, immutable full template retention, exact full block construction, independent official Swap oracle | Implemented (`consensus`, `block_template`, `verification`); see [Consensus](CONSENSUS.md) and [Block construction](BLOCK-CONSTRUCTION.md) |
+| **Networking** | TCP listener, connection lifecycle, write queues and timeouts, loopback-first binding controls | Implemented (`server`): a POSIX `poll` owner loop and a Windows `WSAPoll` loop. Mainnet mode adds a persistent port and an opt-in private-network bind |
+| **Node bridge** | Strict Swap JSON-RPC status, template and header client, readiness, bounded polling and backoff, generation fencing, authoritative template admission, lifecycle and reorganization detection | Implemented (`daemon_http`, `daemon_rpc`, `daemon_bridge`) against the official node or a mock RPC source |
+| **Block lifecycle** | Explicit block submission state machine; acceptance vs confirmation; reconciliation of unknown outcomes | Implemented (`block_lifecycle`, `block_submission`); real submission is an explicit opt-in |
+| **Storage** | SQLite persistence for the candidate ledger, submission intentions, reconciliation evidence, nonce epochs and crash recovery | Implemented (`persistence`): SQLite 3.55.0 in WAL mode, single writer |
+| **Telemetry** | Counters, latency and storage figures; a read-only local snapshot file for the console | Implemented (`telemetry`, `ServerMetrics`, `PersistenceMetrics`). Loopback Observatory integration is a design only ([Observatory integration](OBSERVATORY-INTEGRATION.md)) |
+| **Presentation** | Terminal console and setup wizard in the Catppuccin Mocha style | Implemented (`console`, `console_main`); there is no web dashboard |
 
 The transport framing layer knows nothing about JSON. The protocol codec knows nothing about sockets or job lifecycle. The job registry knows nothing about sockets or block submission; MP-002 adds an offline verification adapter around its reservation/settlement model. The consensus layer has no GPU/vendor types, no networking, no storage and no wallet/payout authority. Proof packing/targets, header/pow/block hash identities, and parsed full-template/block serialization are distinct components with explicit boundaries.
 
@@ -46,18 +50,18 @@ The transport framing layer knows nothing about JSON. The protocol codec knows n
 | TST Miner consensus snapshot (GPL-3.0-or-later, Option A) | Admitted MP-002 source snapshot | Exact pinned revision/hashes/notices in `SOURCE-SNAPSHOT-MANIFEST.md`; CPU-only portable C++20; no GPU/network/vendor code |
 | BLAKE2b CC0 reference | Admitted MP-002 vendor dependency | Exact Swap v3.4.1 files, notices retained; shared source compiled separately for production and test oracle; independence limits documented |
 | Official Swap v3.4.1 oracle sources | Test-only dependency | Compiled only into `mp_swap_oracle` test target with own notices; no production link or submission path |
-| **SQLite 3.46.1 (public domain)** | **Admitted MP-006 vendor dependency** | **Exact upstream amalgamation, SHA-256 verified, offline reproducible, WAL mode with synchronous=FULL; see `docs/PROVENANCE.md`, `docs/STORAGE-ARCHITECTURE.md`** |
+| **SQLite 3.55.0 (public domain)** | **Admitted vendor dependency** | **Exact upstream amalgamation, SHA-256 verified, offline reproducible, WAL mode with synchronous=FULL; see `docs/PROVENANCE.md`, `docs/STORAGE-ARCHITECTURE.md`** |
 | Electron | Rejected | Heavy runtime; original pool should be native headless |
 | GPU runtime / CUDA / OpenCL | Not required | Consensus verification is CPU-only; no mandatory GPU runtime |
-| External database | Not required | SQLite persistence is MP-006 embedded, not a server |
+| External database | Not required | SQLite persistence is embedded, not a server |
 | Cloud / telemetry upload | Rejected | No cloud dependency; Observatory is local loopback only |
-| Third-party networking stack | Not adopted in MP-003/MP-004 | Selected small native socket adapter + single-owner poll loop; MP-004 adds a bounded daemon RPC worker with a narrow strict native HTTP/1.1 client (no new library); see networking decisions below |
-| Web dashboard framework | Deferred to MP-009 | No assets or framework imported in MP-001 |
+| Third-party networking stack | Not adopted | Selected small native socket adapter + single-owner poll loop; MP-004 adds a bounded daemon RPC worker with a narrow strict native HTTP/1.1 client (no new library); see networking decisions below |
+| Web dashboard framework | Not adopted | The console is a native terminal program; no web assets or framework are imported |
 
-## MP-003 networking decision and evaluation
+## Networking decision and evaluation
 
-MP-001 implemented no socket code and listed options for MP-003. MP-003
-evaluated the lightweight approaches before implementation:
+The foundation library has no socket code. Before building the server, the
+lightweight approaches were evaluated:
 
 | Option | Portability / deps / license | Binary & runtime | I/O/backpressure/shutdown/maintainability | Decision |
 |---|---|---|---|---|
@@ -83,7 +87,7 @@ owner loop with per-iteration work caps (excess submits deferred/backpressured).
 Monitoring/diagnostics are bounded structured stderr logs and an in-process
 metrics snapshot; there is no HTTP service.
 
-## MP-004 daemon bridge architecture (read-side, mock-RPC isolated)
+## Node bridge architecture
 
 MP-004 evaluated native nonblocking HTTP vs a lightweight HTTP library vs a
 dedicated bounded RPC worker. Option C with a narrow strict native HTTP/1.1
@@ -157,7 +161,7 @@ and candidate eligibility. Multi-transaction daemon fixtures remain BLOCKED;
 official Boost 128-bit daemon qualification and live daemon interop remain NOT
 RUN.
 
-## MP-002 consensus architecture
+## Consensus architecture
 
 - `include/tst/micropool/consensus/cuckaroo29s.hpp`, `src/consensus/{cuckaroo29s.cpp,text.cpp,cycle.hpp}`: pinned TST Miner snapshot (include-path-only changes), CPU-only verifier/codecs.
 - `include/tst/micropool/consensus/keccak.hpp`, `src/consensus/keccak.cpp`: independent portable legacy Keccak-256 and Swap transaction tree hash.
@@ -166,7 +170,7 @@ RUN.
 - `include/tst/micropool/jobs.hpp`, `src/jobs.cpp`: extended immutable `TemplateSnapshot` full-template binding, deep-copy freeze, advertised share-difficulty clamp and template validation.
 - Production `tst_micropool` links only `tst_micropool_yyjson` and `tst_micropool_blake2`; official Swap oracle is a separate test-only `mp_swap_oracle` target. Python differential tests use standard library only.
 
-## MP-003 server architecture
+## Server architecture
 
 - `include/tst/micropool/server_config.hpp`, `src/server_config.cpp`: explicit
   configuration, validation, CLI parsing, loopback/ephemeral/mock-only checks.
@@ -193,7 +197,7 @@ RUN.
   counter start values for fail-closed exhaustion tests. Persistent restart
   epochs remain MP-006.
 
-## Core invariants (implemented in MP-001/MP-002 and MP-003 server)
+## Core invariants
 
 - Frame payload limit is 16 KiB excluding line terminator; CRLF strips one trailing CR; empty and oversized lines are terminal errors; incomplete EOF frames are never dispatched.
 - JSON parser uses a fixed 256 KiB pool arena, max depth 16, max 1024 tokens, max 64 fields/object, duplicate-key rejection, strict UTF-8/JSON, exact raw number lexemes and bounded strings.
@@ -220,15 +224,16 @@ RUN.
 ## Cross-platform notes
 
 - Core library uses portable byte loads/stores and explicit little-endian encoding; it does not reinterpret host structs or use native-endian casts.
-- No POSIX APIs are used in the foundation library. Future socket/platform code must be isolated in its own target.
-- Windows MSVC build and behavior are unvalidated in MP-001; CMake includes MSVC warning flags, but no Windows qualification claim is made.
+- No POSIX APIs are used in the foundation library. Socket and platform code is isolated in its own targets.
+- The foundation library has no platform-specific code. Native Windows status is recorded in [Distribution](DISTRIBUTION.md#windows-portability-status-and-remaining-blockers).
 - Clock design: monotonic clocks for local elapsed durations, synchronized wall-clock timestamps for cross-host measurements; see `docs/PERFORMANCE.md`.
 
-## Explicit non-goals for MP-003/MP-004/MP-005/MP-006
+## Non-goals
 
-No live daemon or mainnet submission path (MP-004 has read-side mock RPC only; MP-005 has isolated mock submission only), no production/LAN/internet listener, no production authentication/TLS policy, no dashboard/monitoring HTTP service, no Observatory integration, no global canonical candidate reconciliation/durable dedup beyond MP-006 process-crash scope, no submitblock lifecycle, no packaging, no Windows qualification and no production cutover. Earlier MP-001/MP-002 offline non-goals remain recorded in their receipts.
+TST Swap MicroPool is a personal solo pool, not a public one. It deliberately has no accounts, payout engine, developer fee or wallet private-key custody, no TLS or authentication on the mining protocol (keep the listener on a network you control), no web dashboard or management API, and no GPU runtime.
+Production endurance qualification is not claimed; see [Release gates](RELEASE-GATES.md).
 
-## MP-005 block integrity, mock submission and reconciliation architecture
+## Block integrity, submission and reconciliation architecture
 
 MP-005 extends the isolated architecture with four owner-loop/bounded-worker
 components and one mock-only chain model (no live submission path):
@@ -291,7 +296,7 @@ dedup/submission receipts/unknown-outcome recovery remain MP-006; live daemon,
 canonical-parent, multi-transaction fixture, Boost 128-bit daemon, Windows and
 physical mining gates remain open/blocked/NOT RUN.
 
-## MP-005-R1 submission authority and reconciliation integrity corrections
+## Submission authority and reconciliation integrity
 
 - **Structural mock isolation:** write-capable `submitblock` requests go only
   to the mock-exclusive `/mock_submitblock` route (never `/json_rpc`), which a
@@ -342,7 +347,7 @@ physical mining gates remain open/blocked/NOT RUN.
   recovery remains MP-006.
 
 
-## MP-005-R2 owner-to-worker authority revocation linearization
+## Owner-to-worker authority revocation
 
 `BlockSubmissionController::apply_owner_authority` exposes a lightweight
 owner-side gate update/revocation API that only updates the shared

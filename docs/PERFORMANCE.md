@@ -1,14 +1,46 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# Performance strategy and instrumentation design
+# Performance
 
-Swap's short block interval makes stale-work reduction especially important. MicroPool should waste minimal time between a new blockchain tip/template and active miner work, and should avoid unnecessary CPU/RSS load that could contend with mining or coordination.
+What TST Swap MicroPool has been measured to do, how it is measured, and which numbers are only targets.
+Swap's short block interval makes stale-work reduction important: the pool should spend minimal time between a new chain tip and active miner work, and should use little CPU and memory that could contend with mining.
 
-MP-001/MP-002 recorded no runtime measurements. MP-003 implements bounded
-in-process server metrics and inexpensive isolated CPU-only development
-observations (recorded below); MP-004 adds preliminary mock-RPC daemon-bridge
-latency/responsiveness/memory/retry observations (bottom section). The proposed
-MP-007/MP-011 targets remain future qualification goals, not results. No
-endurance mining test was run.
+| You want | Go to |
+|---|---|
+| The only live-network measurement: this pool against the original MicroPool | [Measured comparison](#measured-comparison-with-the-original-micropool-010-early-access) |
+| How timing is defined | [Clock policy](#clock-policy), [Instrumentation phases](#instrumentation-phases) |
+| What is only a goal | [Proposed future targets](#proposed-future-targets-not-established-results) |
+| Development measurements, by component | [Server](#development-observations-server), [node bridge](#development-observations-node-bridge), [block lifecycle](#block-lifecycle-instrumentation-and-observations), [CPU-only baseline](#reproducible-cpu-only-baseline-base-4c5c7a2) |
+
+Every figure on this page is a single-host observation. Nothing here is an endurance result, and proposed targets are not results.
+
+## Measured comparison with the original MicroPool (0.1.0-early-access)
+
+`g/s` is completed Cuckaroo29s graphs per second.
+
+A single controlled five-minute mainnet comparison was recorded in the private
+qualification archive (receipts are not part of this repository or its
+corresponding-source archive). Both
+windows (~300 s) used the same Windows RTX 3080 12 GB miner, GPU, driver and
+loopback mainnet daemon at difficulty 8. The legacy pool exited cleanly before
+the new listener started; the miner reconnected automatically.
+
+| Measurement | Original MicroPool | TST Swap MicroPool |
+|---|---:|---:|
+| Miner share RTT mean (p95 / max) | 13.397 ms (21 / 29 ms) | 0.441 ms (1.0 / 1.0 ms) |
+| Pool server processing latency (148 samples) | not instrumented | 94.7 us avg / 230.8 us p95 / 642.3 us max |
+| Pool resident memory mean (max) | 153,522.9 kB (159,852 kB) | 8,553.7 kB (8,712 kB) |
+| Pool CPU mean (p95 / max, % of one core) | 6.296% (14.155 / 21.978) | 16.745% (22.978 / 24.735) |
+| Shares accepted in window | 128 / 128 | 136 / 136 |
+| Rejected / stale / lost shares | 0 / 0 / 0 | 0 / 0 / 0 |
+| Miner rolling graphrate mean | 13.745 g/s | 13.671 g/s (-0.54%) |
+| Blocks | 17 `BLOCK FOUND` log lines | 13 new confirmed, 0 rejected/unknown/orphaned |
+| Pool errors | 0 error lines | 0 warnings/errors |
+
+This is a single five-minute observation, not a benchmark campaign, endurance
+run or production qualification. Block discovery is probabilistic. The new
+pool's CPU use was higher in this window while resident memory was ~17.9x lower
+on mean. This comparison does not repeat the earlier CPU-only campaigns or close any open
+performance gate; see [Release gates](RELEASE-GATES.md).
 
 ## Clock policy
 
@@ -52,7 +84,7 @@ MP-007 qualification and not retained miner/endurance evidence).
 - Performance qualification (MP-007) must record exact hardware/OS/compiler/commit, workload, baseline comparison, paired/unpaired method, sample counts and gates before making claims; endurance qualification (MP-011) requires a retained multi-day receipt.
 - Avoid unbounded per-share recording in hot paths: fixed-size buckets/counters plus bounded retained receipts; use monotonic clocks for durations.
 
-## MP-003 implemented server metrics
+## Server metrics
 
 `ServerMetrics` (in `include/tst/micropool/server.hpp`) provides bounded,
 semantically distinct counters: uptime, connections/active/authenticated
@@ -67,7 +99,7 @@ Metrics are exposed in-process as a snapshot (safe after the owner loop stops)
 and logged as one structured JSON line to stderr at executable shutdown.
 No Observatory HTTP endpoint or dashboard exists in MP-003.
 
-## MP-003/MP-003-R1 carried-forward resource/performance gates
+## Resource and performance gates
 
 Recorded without expanding MP-003-R1 scope:
 
@@ -96,7 +128,7 @@ Recorded without expanding MP-003-R1 scope:
 These are not correctness relaxations; no premature optimization is performed in
 MP-003-R1.
 
-## MP-003 isolated development observations (actual measurements)
+## Development observations: server
 
 Environment: Linux x86_64 qualification host, GCC 15.2.0 `-O3` Release build,
 CMake 4.2.3; CPU-only, isolated loopback ephemeral TCP, historical fixture
@@ -130,7 +162,7 @@ latency, seven-day endurance, comparative legacy baseline and fixed-hardware
 qualification remain future gates.
 
 
-## MP-004 daemon-bridge preliminary development observations (not MP-007)
+## Development observations: node bridge
 
 Environment: same Linux x86_64 qualification host, GCC 15.2.0 `-O3` Release
 build, Python 3.14.4 mock loopback HTTP Swap RPC service, historical fixture
@@ -165,7 +197,7 @@ budget enforcement and rejection/eviction behavior are covered by deterministic
 tests under all five sanitizer/build suites; the values above are development
 observations on small miner-tx-only fixtures.
 
-## MP-004-R1 authority/deadline/memory-scope observations (not MP-007)
+## Development observations: authority and deadlines
 
 Environment: same shared Linux x86_64 qualification host, GCC 15.2.0 `-O3`
 Release build from tested R1 commit `74140a1`, Python 3.14.4 mock loopback HTTP
@@ -202,7 +234,7 @@ event/queue and candidate-record transients are separately bounded/reported (see
 `docs/DAEMON-BRIDGE.md`). Strict aggregate peak memory enforcement across all
 classes remains OPEN for production.
 
-## MP-004-R2 exact work-lease binding observations (not MP-007)
+## Development observations: work-lease binding
 
 Environment: same shared Linux x86_64 qualification host, GCC 15.2.0 `-O3`
 Release build from tested R2 commit `311e7e4`, Python 3.14.4 mock loopback HTTP
@@ -238,7 +270,7 @@ snapshots remain the `max_aggregate_template_bytes` scope (Option B); bridge/
 worker transients are separately bounded/reported, and strict aggregate peak
 memory enforcement across all classes remains OPEN for production.
 
-## MP-005 block lifecycle instrumentation and preliminary development observations
+## Block lifecycle instrumentation and observations
 
 MP-005 adds a distinct operator-facing `BlockLifecycleMetrics` model
 (`block_submission`) with cumulative event counters (`candidates_*`,
@@ -266,7 +298,7 @@ while a reconciliation RPC is delayed. They are development behavior
 observations only — separate from the proposed MP-007/MP-011 production
 targets above, with no endurance/GPU/live-daemon qualification.
 
-### MP-005 isolated development observations (actual Release measurements)
+### Block lifecycle: Release measurements
 
 Environment: Linux x86_64 qualification host, GCC 15.2.0 `-O3` Release build,
 CMake 4.2.3; CPU-only, isolated loopback mock RPC/mock chain, historical fixture
@@ -291,7 +323,7 @@ These numbers do not establish production targets, long-term stability,
 multi-transaction template sizing or miner throughput. MP-007/MP-011 endurance
 and resource qualification remain future work.
 
-### MP-005-R1 refreshed isolated development observations (actual Release measurements)
+### Block lifecycle: refreshed Release measurements
 
 Environment/scope identical to the MP-005 preliminary observations (GCC 15.2.0
 `-O3` Release, CPU-only loopback mock RPC/mock chain, historical fixture
@@ -318,7 +350,7 @@ template sizing or miner throughput. MP-007/MP-011 qualification remains future
 work.
 
 
-### MP-006 isolated development observations (actual Release measurements)
+### Persistence: Release measurements
 
 Environment/scope identical to the MP-005-R1 observations (GCC 15.2.0
 `-O3` Release, CPU-only loopback mock RPC/mock chain, historical fixture
@@ -354,7 +386,7 @@ multi-transaction template sizing or miner throughput. MP-007/MP-011 qualificati
 remains future work.
 
 
-### MP-006-R2 preliminary observations (Release, tested source `7c05809...`)
+### Persistence: later preliminary observations (Release, tested source `7c05809...`)
 
 Raw: `docs/receipts/mp-006-r2/resource-measurements.log`; summary:
 `docs/receipts/mp-006-r2/RESOURCE-OBSERVATIONS.md`. CPU-only isolated loopback
@@ -373,7 +405,7 @@ mock; preliminary development measurements, not MP-007 optimization/targets.
 | Miner job responsiveness during delayed persistence | p50 257.7 µs, p95 489.6 µs, max 1774.3 µs (20 requests) | 250 ms fsync delay injected only in server persistence worker via LD_PRELOAD; durable admission confirmed at 274.7 ms |
 
 
-## MP-007A reproducible CPU-only baseline (base `4c5c7a2`; no optimization implemented)
+## Reproducible CPU-only baseline (base `4c5c7a2`)
 
 Full report: `docs/receipts/mp-007a/MP-007A-BASELINE.md`. Prioritized plan:
 `docs/receipts/mp-007a/OPTIMIZATION-PLAN.md`. Raw JSON and drivers are in the
@@ -407,7 +439,7 @@ The "MP-006 isolated development observations" table above cites
 unchanged here as history.
 
 
-## MP-007 final integrated qualification (base `4c5c7a2` -> PR #24 `a969a2e`)
+## Final integrated CPU-only qualification (base `4c5c7a2` to `a969a2e`)
 
 Full report and raw paired receipts:
 `docs/receipts/mp-007-final/MP-007-FINAL-QUALIFICATION.md` and
@@ -450,37 +482,7 @@ Correctness/sanitizer suites were not rerun here; PR #24 receipts at `5b761b7`
 cover Debug/Release 60/60, targeted ASan+UBSan 17/17, TSan 17/17.
 
 
-## 0.1.0-early-access measured comparison with the original MicroPool (MP-010B)
-
-`g/s` is completed Cuckaroo29s graphs per second.
-
-A single controlled five-minute mainnet first-light comparison was recorded in
-`docs/receipts/mp-010b/comparison.md` (receipts excluded from the distributed
-corresponding-source archive; retained in the development repository). Both
-windows (~300 s) used the same Windows RTX 3080 12 GB miner, GPU, driver and
-loopback mainnet daemon at difficulty 8. The legacy pool exited cleanly before
-the new listener started; the miner reconnected automatically.
-
-| Measurement | Original MicroPool | TST Swap MicroPool |
-|---|---:|---:|
-| Miner share RTT mean (p95 / max) | 13.397 ms (21 / 29 ms) | 0.441 ms (1.0 / 1.0 ms) |
-| Pool server processing latency (148 samples) | not instrumented | 94.7 us avg / 230.8 us p95 / 642.3 us max |
-| Pool resident memory mean (max) | 153,522.9 kB (159,852 kB) | 8,553.7 kB (8,712 kB) |
-| Pool CPU mean (p95 / max, % of one core) | 6.296% (14.155 / 21.978) | 16.745% (22.978 / 24.735) |
-| Shares accepted in window | 128 / 128 | 136 / 136 |
-| Rejected / stale / lost shares | 0 / 0 / 0 | 0 / 0 / 0 |
-| Miner rolling graphrate mean | 13.745 g/s | 13.671 g/s (-0.54%) |
-| Blocks | 17 `BLOCK FOUND` log lines | 13 new confirmed, 0 rejected/unknown/orphaned |
-| Pool errors | 0 error lines | 0 warnings/errors |
-
-This is a single five-minute observation, not a benchmark campaign, endurance
-run or production qualification. Block discovery is probabilistic. The new
-pool's CPU use was higher in this window while resident memory was ~17.9x lower
-on mean. This comparison does not repeat the MP-007 campaigns or close any open
-performance gate; see [RELEASE-GATES.md](RELEASE-GATES.md).
-
-
-## MP-UI-013 reward and block-effort presentation model
+## Reward and block-effort display model
 
 The Overview Performance group presents four derived mining statistics without
 adding another panel or any authoritative accounting path:

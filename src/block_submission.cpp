@@ -1311,6 +1311,8 @@ std::string format_block_lifecycle_metrics(const BlockLifecycleMetrics& m) {
         << "\"pending_reconciliation\":" << s.pending_reconciliation
         << ",\"unresolved_reconciliation_failures\":"
         << s.unresolved_reconciliation_failures
+        << ",\"genuine_reconciliation_failures\":"
+        << s.genuine_reconciliation_failures
         << ",\"pending_submissions\":" << s.pending_submissions
         << ",\"unknown_outcomes\":" << s.unknown_outcomes
         << ",\"reconciliation_work\":" << s.reconciliation_work
@@ -2595,11 +2597,14 @@ bool BlockSubmissionController::schedule_reconciliation(std::uint64_t now_ms) {
             if (auto* archived = find_archived(reconcile_.candidate_key)) {
                 archived->snapshot.last_observation =
                     ReconciliationObservation::inconclusive_contradictory;
+                archived->snapshot.inconclusive_cause =
+                    InconclusiveCause::internal_failure;
                 archived->next_reconcile_ms =
                     add_ms(now_ms, limits_.archived_reconcile_interval_ms);
             }
         } else if (auto* record = find_by_key(reconcile_.candidate_key)) {
             record->last_observation = ReconciliationObservation::inconclusive_contradictory;
+            record->inconclusive_cause = InconclusiveCause::internal_failure;
             record->next_reconcile_ms = add_ms(now_ms, limits_.reconciliation_interval_ms);
         }
         reconcile_ = ReconcilePlan{};
@@ -3099,22 +3104,28 @@ void BlockSubmissionController::handle_reconciliation_result(
     }
     const Hash32 candidate_hash = reconcile_.candidate_hash;
     const std::uint64_t candidate_height = reconcile_.candidate_height;
-    auto set_observation = [&](ReconciliationObservation observation) {
+    auto set_observation = [&](ReconciliationObservation observation,
+                               InconclusiveCause cause =
+                                   InconclusiveCause::unclassified) {
         if (record != nullptr) {
             record->last_observation = observation;
+            record->inconclusive_cause = cause;
             record->next_reconcile_ms = add_ms(now_ms, limits_.reconciliation_interval_ms);
         } else {
             archived->snapshot.last_observation = observation;
+            archived->snapshot.inconclusive_cause = cause;
             archived->next_reconcile_ms =
                 add_ms(now_ms, limits_.archived_reconcile_interval_ms);
         }
     };
     const auto abort_plan = [&](const char* reason,
                                 ReconciliationObservation observation,
-                                bool count_contradiction) {
+                                bool count_contradiction,
+                                InconclusiveCause cause =
+                                    InconclusiveCause::transient) {
         if (count_contradiction)
             ++cumulative_.reconciliation_contradictions;
-        set_observation(observation);
+        set_observation(observation, cause);
         reconcile_ = ReconcilePlan{};
         note_log("reconciliation_inconclusive",
                  "\"block_hash\":\"" + hex_hash(candidate_hash) +
@@ -3193,7 +3204,7 @@ void BlockSubmissionController::handle_reconciliation_result(
             ++cumulative_.reconciliation_contradictions;
             abort_plan("header_identity_mismatch",
                        ReconciliationObservation::inconclusive_contradictory,
-                       false);
+                       false, InconclusiveCause::contradictory_evidence);
             return;
         }
         if (header.orphan_status) {
@@ -3211,7 +3222,7 @@ void BlockSubmissionController::handle_reconciliation_result(
             ++cumulative_.reconciliation_contradictions;
             abort_plan("canonical_header_above_chain_height",
                        ReconciliationObservation::inconclusive_contradictory,
-                       false);
+                       false, InconclusiveCause::contradictory_evidence);
             return;
         }
         if (header.depth > std::numeric_limits<std::uint64_t>::max() -
@@ -3251,7 +3262,7 @@ void BlockSubmissionController::handle_reconciliation_result(
             ++cumulative_.reconciliation_contradictions;
             abort_plan("header_by_height_contradicts_header_by_hash",
                        ReconciliationObservation::inconclusive_contradictory,
-                       false);
+                       false, InconclusiveCause::contradictory_evidence);
             return;
         }
         if (header.depth > std::numeric_limits<std::uint64_t>::max() -
@@ -3329,7 +3340,7 @@ void BlockSubmissionController::handle_reconciliation_result(
             ++cumulative_.reconciliation_contradictions;
             abort_plan("alternative_header_identity_mismatch",
                        ReconciliationObservation::inconclusive_contradictory,
-                       false);
+                       false, InconclusiveCause::contradictory_evidence);
             return;
         }
         if (record != nullptr) {
@@ -3371,7 +3382,7 @@ void BlockSubmissionController::handle_reconciliation_result(
     }
     ++cumulative_.reconciliation_contradictions;
     abort_plan("incomplete_reconciliation_evidence",
-               ReconciliationObservation::inconclusive_contradictory, false);
+               ReconciliationObservation::inconclusive_contradictory, false, InconclusiveCause::contradictory_evidence);
 }
 
 void BlockSubmissionController::apply_chain_observation(
@@ -3691,8 +3702,12 @@ BlockLifecycleMetrics BlockSubmissionController::metrics() const {
              state == BlockState::rejected ||
              state == BlockState::submission_not_sent) &&
             (observation == ReconciliationObservation::inconclusive_contradictory ||
-             observation == ReconciliationObservation::inconclusive_timeout))
+             observation == ReconciliationObservation::inconclusive_timeout)) {
             ++s.unresolved_reconciliation_failures;
+            if (observation == ReconciliationObservation::inconclusive_contradictory &&
+                is_genuine_reconciliation_failure(record.inconclusive_cause))
+                ++s.genuine_reconciliation_failures;
+        }
     }
     for (const auto& archived : archived_) {
         const auto& snap = archived.snapshot;
@@ -3705,6 +3720,9 @@ BlockLifecycleMetrics BlockSubmissionController::metrics() const {
                 limits_.archived_reconcile_window_blocks)
             continue;
         ++s.unresolved_reconciliation_failures;
+        if (snap.last_observation == ReconciliationObservation::inconclusive_contradictory &&
+            is_genuine_reconciliation_failure(snap.inconclusive_cause))
+            ++s.genuine_reconciliation_failures;
     }
     s.total_candidates = candidates_.size();
     s.dedup_identities = dedup_index_.size() + archived_identities_.size();
@@ -4130,6 +4148,7 @@ void BlockSubmissionController::complete_archive(std::uint64_t key, const std::s
                            : it->evidence.size() + it->evidence_dropped;
     s.archive_reason = reason;
     s.last_observation = it->last_observation;
+    s.inconclusive_cause = it->inconclusive_cause;
     archived.next_reconcile_ms = add_ms(now_ms, limits_.archived_reconcile_interval_ms);
     const Hash32 hash = s.block_hash;
     for (auto g = attempt_generation_index_.begin(); g != attempt_generation_index_.end();) {

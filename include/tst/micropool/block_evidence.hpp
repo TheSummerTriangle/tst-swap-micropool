@@ -48,6 +48,24 @@ enum class ReconciliationObservation : std::uint8_t {
 
 std::string_view describe(ReconciliationObservation observation) noexcept;
 
+// Why an inconclusive reconciliation observation was recorded. In-memory only
+// (never persisted): `unclassified` is the default for records recovered from
+// storage and is treated as a transient deferral until the next recheck sets
+// a concrete cause. Only `contradictory_evidence` and `internal_failure` are
+// genuine failures; retryable timeouts, daemon query failures and temporary
+// daemon unsynchronization are transient deferrals.
+enum class InconclusiveCause : std::uint8_t {
+    unclassified,
+    transient,
+    contradictory_evidence,
+    internal_failure,
+};
+
+constexpr bool is_genuine_reconciliation_failure(InconclusiveCause cause) noexcept {
+    return cause == InconclusiveCause::contradictory_evidence ||
+           cause == InconclusiveCause::internal_failure;
+}
+
 struct ChainTransitionEvidence {
     std::uint64_t observed_ms = 0;
     std::uint64_t chain_height = 0;

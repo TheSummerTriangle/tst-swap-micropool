@@ -606,6 +606,16 @@ void test_pause_resume_immediate_work_and_stale_work(
     MP_CHECK(test, std::fabs(snapshot.credited_graphrate_average -
                              snapshot.estimated_graphrate_average) < 1e-9);
     MP_CHECK(test, snapshot.pool.stale_reasons.expired >= 4u);
+    MP_CHECK(test, snapshot.blocks.block_reward_atomic ==
+                       std::optional<std::uint64_t>{100000000u});
+    // One accepted share at difficulty 1 bound to network difficulty 2
+    // completed the pool round at the admitted block candidate; the new round
+    // is empty and the completed average retains that 50% effort.
+    MP_CHECK(test, snapshot.blocks.current_effort_ratio.has_value());
+    MP_CHECK(test, std::fabs(*snapshot.blocks.current_effort_ratio) < 1e-9);
+    MP_CHECK(test, snapshot.blocks.average_effort_ratio.has_value());
+    MP_CHECK(test, std::fabs(*snapshot.blocks.average_effort_ratio - 0.5) < 1e-9);
+    MP_EQ(test, snapshot.blocks.completed_effort_rounds, 1u);
     MP_CHECK(test, snapshot.pool.mining_pause_events >= 1u);
     MP_CHECK(test, snapshot.pool.mining_resume_events >= 1u);
     MP_CHECK(test, snapshot.pool.resume_job_broadcasts >= 1u);
@@ -925,8 +935,8 @@ void test_unresolved_reconciliation_telemetry_clears_after_recovery(
         options.unicode = false;
         const auto rendered =
             tst::micropool::console::render_summary(*failed, options);
-        MP_CHECK(test, rendered.find("unresolved reconciliation errors") !=
-                           std::string::npos);
+        MP_CHECK(test, rendered.find("Reconciliation") != std::string::npos);
+        MP_CHECK(test, rendered.find("pending rechecks") != std::string::npos);
     }
 
     auto restored_rpc = std::make_unique<MockSwapRpcServer>(
@@ -945,6 +955,8 @@ void test_unresolved_reconciliation_telemetry_clears_after_recovery(
         options.unicode = false;
         const auto rendered =
             tst::micropool::console::render_summary(*recovered, options);
+        MP_CHECK(test, rendered.find("pending rechecks") ==
+                           std::string::npos);
         MP_CHECK(test, rendered.find("unresolved reconciliation errors") ==
                            std::string::npos);
         MP_CHECK(test, recovered->blocks.reconciliation_errors > 0);
@@ -1002,6 +1014,173 @@ void test_reorganizations_and_matured_reorg(mp_test::Runner& test,
     MP_CHECK(test, lifecycle.current.orphaned == 1u);
     rpc->stop();
     rpc.reset();
+}
+
+template <typename Predicate>
+std::optional<PoolTelemetrySnapshot> wait_pool_snapshot(
+    const std::filesystem::path& path, Predicate&& predicate, int timeout_ms) {
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::milliseconds(timeout_ms);
+    PoolTelemetrySnapshot snapshot;
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (parse_snapshot_file(path, snapshot) && predicate(snapshot))
+            return std::optional<PoolTelemetrySnapshot>(std::move(snapshot));
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return std::nullopt;
+}
+
+// MP-UI-013R1: a pool block completes the display-only effort round and its
+// completed effort survives both external network tip changes and the pool
+// block later being orphaned (completion happens at candidate admission).
+void test_effort_survives_external_tips_and_orphaning(
+    mp_test::Runner& test, const FixtureData& fixture) {
+    auto node = std::make_shared<MockChainRpcNode>(make_template_fixture(fixture));
+    const auto expected = compute_canonical_block_hash(fixture.hashing_blob);
+    auto rpc = std::make_unique<MockSwapRpcServer>(
+        [node](const MockRpcRequest& req) { return node->handle(req); });
+    ServerConfig server_config = base_server_config(expected);
+    server_config.mock_rpc_port = rpc->port();
+    const auto snapshot_path =
+        std::filesystem::temp_directory_path() /
+        ("mp-ui-013r1-effort-" + std::to_string(
+            std::chrono::steady_clock::now().time_since_epoch().count()) + ".json");
+    server_config.telemetry_snapshot_path = snapshot_path.string();
+    server_config.telemetry_snapshot_interval_ms = 100;
+    SubmitServerHarness harness(server_config);
+    harness.start();
+    MP_CHECK(test, harness.wait_for_log("template_published"));
+    TcpClient client = harness.connect_client();
+    login(client, "mp-ui-013r1-effort.1");
+    const JobWire job = request_job(client);
+    expect_submit_ok(client, "s1", job.height, job.id, fixture.nonce, fixture.proof);
+    MP_CHECK(test, harness.wait_for_log("block_confirmed", 5000));
+
+    const auto completed = [](const PoolTelemetrySnapshot& s) {
+        return s.blocks.completed_effort_rounds == 1u &&
+               s.blocks.average_effort_ratio.has_value() &&
+               std::fabs(*s.blocks.average_effort_ratio - 0.5) < 1e-9 &&
+               s.blocks.current_effort_ratio.has_value() &&
+               std::fabs(*s.blocks.current_effort_ratio) < 1e-9;
+    };
+    MP_CHECK(test, wait_pool_snapshot(snapshot_path, completed, 5000).has_value());
+
+    // External network blocks change the tip and difficulty context but are
+    // never pool candidates: no reset, no new round, no unknown current round.
+    node->advance_synthetic(5, 9);
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    MP_CHECK(test, wait_pool_snapshot(snapshot_path, completed, 5000).has_value());
+    MP_EQ(test, harness.lifecycle().cumulative.candidates_admitted, 1u);
+
+    // Orphaning the pool block keeps its completed effort (no rewrite, no
+    // second round).
+    Hash32 alt{};
+    alt.fill(0x55);
+    node->reorganize_from(fixture_height(fixture), {alt});
+    MP_CHECK(test, harness.wait_for_log("block_reorganized_out", 5000));
+    MP_CHECK(test, wait_pool_snapshot(snapshot_path, [&](const PoolTelemetrySnapshot& s) {
+        return completed(s) && s.blocks.orphaned_blocks >= 1u;
+    }, 5000).has_value());
+    harness.stop();
+    MP_EQ(test, harness.lifecycle().current.orphaned, 1u);
+    rpc->stop();
+    rpc.reset();
+    std::error_code remove_error;
+    std::filesystem::remove(snapshot_path, remove_error);
+}
+
+// MP-UI-013R1: effort state is process-local. A fresh database starts a known
+// 0% current round; restarting on the persisted database must report unknown
+// current effort and must not fabricate a completed-round average.
+void test_effort_restart_accounting(mp_test::Runner& test,
+                                    const FixtureData& fixture) {
+    auto node = std::make_shared<MockChainRpcNode>(make_template_fixture(fixture));
+    const auto expected = compute_canonical_block_hash(fixture.hashing_blob);
+    auto rpc = std::make_unique<MockSwapRpcServer>(
+        [node](const MockRpcRequest& req) { return node->handle(req); });
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto base = std::filesystem::temp_directory_path() /
+                      ("mp-ui-013r1-restart-" + std::to_string(stamp));
+    const auto db_path = base.string() + ".db";
+    const auto snapshot_path = base.string() + ".json";
+    const auto cleanup = [&] {
+        std::error_code ec;
+        for (const char* suffix : {"", "-wal", "-shm", "-journal"})
+            std::filesystem::remove(db_path + suffix, ec);
+        std::filesystem::remove(snapshot_path, ec);
+    };
+    cleanup();
+    const auto configure = [&](PersistenceDatabaseMode mode) {
+        ServerConfig config = base_server_config(expected);
+        config.mock_rpc_port = rpc->port();
+        config.persistence_enabled = true;
+        config.volatile_mock_submission = false;
+        config.persistence_database_path = db_path;
+        config.persistence_database_mode = mode;
+        config.telemetry_snapshot_path = snapshot_path;
+        config.telemetry_snapshot_interval_ms = 100;
+        return config;
+    };
+
+    {
+        SubmitServerHarness harness(configure(PersistenceDatabaseMode::create_new));
+        harness.start();
+        MP_CHECK(test, harness.wait_for_log("template_published"));
+        // Fresh database: current round is known and exactly 0; no average.
+        const auto fresh = wait_pool_snapshot(snapshot_path,
+            [](const PoolTelemetrySnapshot& s) {
+                return s.blocks.current_effort_ratio.has_value() &&
+                       std::fabs(*s.blocks.current_effort_ratio) < 1e-9 &&
+                       !s.blocks.average_effort_ratio.has_value() &&
+                       s.blocks.completed_effort_rounds == 0u;
+            }, 5000);
+        MP_CHECK(test, fresh.has_value());
+        TcpClient client = harness.connect_client();
+        login(client, "mp-ui-013r1-restart.1");
+        const JobWire job = request_job(client);
+        expect_submit_ok(client, "s1", job.height, job.id, fixture.nonce, fixture.proof);
+        MP_CHECK(test, harness.wait_for_log("block_confirmed", 5000));
+        const auto after_block = wait_pool_snapshot(snapshot_path,
+            [](const PoolTelemetrySnapshot& s) {
+                return s.blocks.completed_effort_rounds == 1u &&
+                       s.blocks.average_effort_ratio.has_value() &&
+                       std::fabs(*s.blocks.average_effort_ratio - 0.5) < 1e-9;
+            }, 5000);
+        MP_CHECK(test, after_block.has_value());
+        harness.stop();
+    }
+    std::filesystem::remove(snapshot_path);
+    {
+        SubmitServerHarness harness(configure(PersistenceDatabaseMode::open_existing));
+        harness.start();
+        // Recovered prior state: unknown current effort, no reconstructed
+        // history. Wait for a snapshot that is demonstrably from this process.
+        const auto restarted = wait_pool_snapshot(snapshot_path,
+            [](const PoolTelemetrySnapshot& s) { return s.uptime_ms > 0u; }, 5000);
+        MP_CHECK(test, restarted.has_value());
+        if (restarted) {
+            MP_CHECK(test, !restarted->blocks.current_effort_ratio.has_value());
+            MP_CHECK(test, !restarted->blocks.average_effort_ratio.has_value());
+            MP_EQ(test, restarted->blocks.completed_effort_rounds, 0u);
+            tst::micropool::console::Options options;
+            options.width = 80;
+            options.color = false;
+            options.unicode = false;
+            const auto rendered =
+                tst::micropool::console::render_summary(*restarted, options);
+            const auto at = rendered.find("Block effort");
+            MP_CHECK(test, at != std::string::npos);
+            if (at != std::string::npos) {
+                const auto line = rendered.substr(at, rendered.find('\n', at) - at);
+                MP_CHECK(test, line.find("N/A") != std::string::npos);
+                MP_CHECK(test, line.find('%') == std::string::npos);
+            }
+        }
+        harness.stop();
+    }
+    rpc->stop();
+    rpc.reset();
+    cleanup();
 }
 
 void test_shutdown_during_submission(mp_test::Runner& test,
@@ -1216,6 +1395,8 @@ int main(int argc, char** argv) {
         test_daemon_outage_recovery_without_duplicate_submission(test, fixture);
         test_unresolved_reconciliation_telemetry_clears_after_recovery(test, fixture);
         test_reorganizations_and_matured_reorg(test, fixture);
+        test_effort_survives_external_tips_and_orphaning(test, fixture);
+        test_effort_restart_accounting(test, fixture);
         test_shutdown_during_submission(test, fixture);
         test_transport_fault_injection_classes(test, fixture);
     } catch (const std::exception& error) {

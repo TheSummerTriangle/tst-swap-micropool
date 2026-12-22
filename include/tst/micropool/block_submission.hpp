@@ -442,7 +442,12 @@ struct BlockLifecycleCurrentMetrics {
     std::uint64_t orphaned = 0;
     std::uint64_t total_candidates = 0;
     std::uint64_t pending_reconciliation = 0;
+    // Aggregate of every inconclusive reconciliation record (transient and
+    // genuine); unchanged semantics for existing consumers.
     std::uint64_t unresolved_reconciliation_failures = 0;
+    // Subset of the aggregate that is a genuine failure: contradictory chain
+    // evidence or an internal reconcile-enqueue failure.
+    std::uint64_t genuine_reconciliation_failures = 0;
     std::uint64_t pending_submissions = 0;
     std::uint64_t unknown_outcomes = 0;
     std::uint64_t reconciliation_work = 0;
@@ -575,6 +580,7 @@ struct ArchivedCandidateSnapshot {
     std::uint64_t evidence_count = 0;
     std::string archive_reason;
     ReconciliationObservation last_observation = ReconciliationObservation::none;
+    InconclusiveCause inconclusive_cause = InconclusiveCause::unclassified;
 };
 
 class BlockSubmissionController {
@@ -718,6 +724,7 @@ private:
         bool matured = false;
         ReconciliationObservation last_observation =
             ReconciliationObservation::none;
+        InconclusiveCause inconclusive_cause = InconclusiveCause::unclassified;
         std::vector<SubmissionAttemptEvidence> attempts;
         std::vector<ChainTransitionEvidence> evidence;
         std::uint64_t evidence_dropped = 0;

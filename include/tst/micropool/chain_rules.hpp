@@ -20,6 +20,8 @@ namespace tst::micropool {
 inline constexpr std::uint64_t swap_coinbase_unlock_window = 60;
 inline constexpr std::uint64_t swap_max_block_number = 500000000;
 inline constexpr std::uint64_t swap_difficulty_target_seconds = 15;
+// Official Swap v3.4.1 cryptonote_config.h CRYPTONOTE_DISPLAY_DECIMAL_POINT=12.
+inline constexpr std::uint64_t swap_atomic_units_per_xwp = 1'000'000'000'000ULL;
 // Cuckaroo29s uses a 32-edge cycle in a 29-bit bipartite graph. The expected
 // number of 32-cycles per graph is approximately 1/32, and a valid cycle meets
 // difficulty D with probability approximately 1/D. One accepted share of

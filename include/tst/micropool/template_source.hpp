@@ -43,6 +43,9 @@ struct TemplatePublication {
     Bytes block_template_blob;
     Bytes block_hashing_blob;
     TemplateMetadata metadata;
+    // Authoritative getblocktemplate expected_reward in atomic units when the
+    // publication came from a daemon/bridge path; absent for fixture sources.
+    std::optional<std::uint64_t> expected_reward;
     bool reorg = false;
     std::uint64_t fork_height = 0;
     // Optional pre-admitted sealed immutable snapshot from the daemon bridge

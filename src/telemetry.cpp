@@ -58,6 +58,13 @@ void write_optional_u64(std::ostringstream& out, const char* key,
     else out << "null";
 }
 
+void write_optional_real(std::ostringstream& out, const char* key,
+                         const std::optional<double>& value) {
+    out << ",\"" << key << "\":";
+    if (value && std::isfinite(*value)) out << real_text(*value);
+    else out << "null";
+}
+
 std::optional<double> read_optional_real(yyjson_val* object, const char* key,
                                          bool& ok, std::string& error) {
     yyjson_val* value = object && yyjson_is_obj(object) ? yyjson_obj_get(object, key) : nullptr;
@@ -354,7 +361,16 @@ std::string format_pool_telemetry_json(const PoolTelemetrySnapshot& s) {
         << ",\"reconciliation_errors\":" << s.blocks.reconciliation_errors;
     write_optional_u64(out, "unresolved_reconciliation_failures",
                        s.blocks.unresolved_reconciliation_failures);
-    out << ",\"total_candidates\":" << s.blocks.total_candidates
+    write_optional_u64(out, "genuine_reconciliation_failures",
+                       s.blocks.genuine_reconciliation_failures);
+    write_optional_u64(out, "block_reward_atomic",
+                       s.blocks.block_reward_atomic);
+    write_optional_real(out, "current_effort_ratio",
+                        s.blocks.current_effort_ratio);
+    write_optional_real(out, "average_effort_ratio",
+                        s.blocks.average_effort_ratio);
+    out << ",\"completed_effort_rounds\":" << s.blocks.completed_effort_rounds
+        << ",\"total_candidates\":" << s.blocks.total_candidates
         << ",\"current_admitted\":" << s.blocks.current_admitted
         << ",\"current_submission_pending\":" << s.blocks.current_submission_pending
         << ",\"current_confirmed\":" << s.blocks.current_confirmed
@@ -707,6 +723,15 @@ bool parse_pool_telemetry_json(std::string_view json,
         b.reconciliation_errors = r.u64(blocks, "reconciliation_errors");
         b.unresolved_reconciliation_failures = read_optional_u64(
             blocks, "unresolved_reconciliation_failures", r.ok, error);
+        b.genuine_reconciliation_failures = read_optional_u64(
+            blocks, "genuine_reconciliation_failures", r.ok, error);
+        b.block_reward_atomic =
+            read_optional_u64(blocks, "block_reward_atomic", r.ok, error);
+        b.current_effort_ratio =
+            read_optional_real(blocks, "current_effort_ratio", r.ok, error);
+        b.average_effort_ratio =
+            read_optional_real(blocks, "average_effort_ratio", r.ok, error);
+        b.completed_effort_rounds = r.u64(blocks, "completed_effort_rounds");
         b.total_candidates = r.u64(blocks, "total_candidates");
         b.current_admitted = r.u64(blocks, "current_admitted");
         b.current_submission_pending = r.u64(blocks, "current_submission_pending");

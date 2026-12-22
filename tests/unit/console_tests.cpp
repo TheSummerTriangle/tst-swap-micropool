@@ -45,6 +45,13 @@ std::size_t count_occurrences(std::string_view text, std::string_view needle) {
     return count;
 }
 
+bool contains_colored(std::string_view text, std::string_view rgb,
+                      std::string_view needle) {
+    const std::string span = "\033[38;2;" + std::string(rgb) + "m" +
+                             std::string(needle) + "\033[0m";
+    return text.find(span) != std::string_view::npos;
+}
+
 bool line_contains_both(std::string_view text, std::string_view first,
                         std::string_view second) {
     std::size_t start = 0;
@@ -151,57 +158,146 @@ int main(int argc, char** argv) {
     MP_CHECK(test, !roundtrip.blocks.unresolved_reconciliation_failures.has_value());
 
     // Historical cumulative errors stay diagnostic; only the live unresolved
-    // gauge drives the warning, and legacy snapshots without the additive
-    // field keep their cumulative fallback.
+    // gauge drives the concise pending-recheck status, and legacy snapshots
+    // without the additive field keep their cumulative red fallback.
     PoolTelemetrySnapshot history = snapshot;
     history.blocks.reconciliation_errors = 12;
     history.blocks.unresolved_reconciliation_failures = 0;
     const auto history_home = strip_ansi(render_panel('H', history, ascii_options(80)));
+    MP_CHECK(test, history_home.find("pending rechecks") == std::string::npos);
     MP_CHECK(test, history_home.find("unresolved reconciliation errors") ==
                        std::string::npos);
     Options detailed_console = ascii_options(80);
     detailed_console.compact = false;
     detailed_console.verbosity = 2;
     const auto history_detailed =
-        strip_ansi(render_panel('H', history, detailed_console));
+        strip_ansi(render_panel('N', history, detailed_console));
+    MP_CHECK(test, line_contains_both(history_detailed, "Pending rechecks", "0"));
     MP_CHECK(test, line_contains_both(history_detailed, "Reconcile errors", "12"));
-    MP_CHECK(test, line_contains_both(history_detailed, "Unresolved errors", "0"));
 
     history.blocks.unresolved_reconciliation_failures = 3;
     const auto unresolved_home =
         strip_ansi(render_panel('H', history, ascii_options(80)));
-    MP_CHECK(test, unresolved_home.find("3 unresolved reconciliation errors") !=
+    MP_CHECK(test, line_contains_both(unresolved_home, "Reconciliation",
+                                      "3 pending rechecks"));
+    MP_CHECK(test, unresolved_home.find("unresolved reconciliation errors") ==
                        std::string::npos);
     const auto unresolved_summary =
         strip_ansi(render_summary(history, ascii_options(80)));
-    MP_CHECK(test, unresolved_summary.find("3 unresolved reconciliation errors") !=
-                       std::string::npos);
+    MP_CHECK(test, line_contains_both(unresolved_summary, "Reconciliation",
+                                      "3 pending rechecks"));
     const auto unresolved_blocks =
         strip_ansi(render_panel('B', history, ascii_options(80)));
-    MP_CHECK(test, unresolved_blocks.find("3 unresolved reconciliation errors") !=
-                       std::string::npos);
+    MP_CHECK(test, line_contains_both(unresolved_blocks, "Reconciliation",
+                                      "3 pending rechecks"));
     const auto unresolved_detailed =
-        strip_ansi(render_panel('H', history, detailed_console));
+        strip_ansi(render_panel('N', history, detailed_console));
     MP_CHECK(test, line_contains_both(unresolved_detailed, "Reconcile errors", "12"));
-    MP_CHECK(test, line_contains_both(unresolved_detailed, "Unresolved errors", "3"));
+    MP_CHECK(test, line_contains_both(unresolved_detailed, "Pending rechecks", "3"));
+
+    Options color_console = ascii_options(80);
+    color_console.color = true;
+    const auto colored_unresolved = render_summary(history, color_console);
+    MP_CHECK(test, contains_colored(colored_unresolved, "249;226;175",
+                                    "3 pending rechecks"));
+    MP_CHECK(test, !contains_colored(colored_unresolved, "243;139;168",
+                                     "3 pending rechecks"));
+    PoolTelemetrySnapshot genuine_failure = history;
+    genuine_failure.blocks.eligibility_failures = 2;
+    const auto colored_genuine = render_summary(genuine_failure, color_console);
+    MP_CHECK(test, contains_colored(colored_genuine, "243;139;168",
+                                    "2 eligibility failures"));
+    MP_CHECK(test, !contains_colored(colored_genuine, "249;226;175",
+                                     "2 eligibility failures"));
+    genuine_failure.blocks.candidates.front().eligibility_failed = true;
+    genuine_failure.blocks.candidates.front().last_eligibility_failure =
+        "fixture eligibility reason";
+    const auto reason_detailed =
+        strip_ansi(render_panel('N', genuine_failure, detailed_console));
+    MP_CHECK(test, line_contains_both(reason_detailed, "Failure reasons",
+                                      "fixture eligibility reason"));
+    MP_CHECK(test, line_contains_both(reason_detailed, "Eligibility failures", "2"));
+
+    // MP-UI-013R1: the genuine subset (contradictory evidence / internal
+    // enqueue failure) is red and excluded from the yellow pending count; the
+    // aggregate stays 3 = 2 pending + 1 genuine.
+    {
+        PoolTelemetrySnapshot split = history;
+        split.blocks.unresolved_reconciliation_failures = 3;
+        split.blocks.genuine_reconciliation_failures = 1;
+        for (const char key : {'H', 'B'}) {
+            const auto rendered = strip_ansi(render_panel(key, split, ascii_options(80)));
+            MP_CHECK(test, line_contains_both(rendered, "Reconciliation",
+                                              "2 pending rechecks"));
+            MP_CHECK(test, line_contains_both(rendered, "Warning",
+                                              "1 reconciliation failures"));
+        }
+        const auto split_summary = render_summary(split, color_console);
+        MP_CHECK(test, contains_colored(split_summary, "249;226;175",
+                                        "2 pending rechecks"));
+        MP_CHECK(test, contains_colored(split_summary, "243;139;168",
+                                        "1 reconciliation failures"));
+        MP_CHECK(test, !contains_colored(split_summary, "243;139;168",
+                                         "2 pending rechecks"));
+        const auto split_detail =
+            strip_ansi(render_panel('N', split, detailed_console));
+        MP_CHECK(test, line_contains_both(split_detail, "Pending rechecks", "2"));
+        MP_CHECK(test, line_contains_both(split_detail, "Genuine failures", "1"));
+        MP_CHECK(test, line_contains_both(split_detail, "Reconcile errors", "12"));
+
+        // All-genuine: no yellow line, no duplicated warning.
+        split.blocks.genuine_reconciliation_failures = 3;
+        const auto all_genuine = strip_ansi(render_summary(split, ascii_options(80)));
+        MP_CHECK(test, all_genuine.find("pending rechecks") == std::string::npos);
+        MP_CHECK(test, line_contains_both(all_genuine, "Warning",
+                                          "3 reconciliation failures"));
+        // A genuine count above the aggregate is clamped, never underflows.
+        split.blocks.genuine_reconciliation_failures = 9;
+        const auto clamped = strip_ansi(render_summary(split, ascii_options(80)));
+        MP_CHECK(test, line_contains_both(clamped, "Warning",
+                                          "3 reconciliation failures"));
+        // Older snapshots without the genuine subset keep a pending presentation.
+        split.blocks.genuine_reconciliation_failures.reset();
+        const auto no_subset = strip_ansi(render_summary(split, ascii_options(80)));
+        MP_CHECK(test, line_contains_both(no_subset, "Reconciliation",
+                                          "3 pending rechecks"));
+        MP_CHECK(test, no_subset.find("reconciliation failures") == std::string::npos);
+
+        split.blocks.genuine_reconciliation_failures = 1;
+        PoolTelemetrySnapshot parsed_split;
+        MP_CHECK(test, parse_pool_telemetry_json(format_pool_telemetry_json(split),
+                                                 parsed_split, error));
+        MP_CHECK(test, parsed_split.blocks.genuine_reconciliation_failures ==
+                           std::optional<std::uint64_t>{1u});
+        split.blocks.genuine_reconciliation_failures.reset();
+        PoolTelemetrySnapshot parsed_no_subset;
+        MP_CHECK(test, parse_pool_telemetry_json(format_pool_telemetry_json(split),
+                                                 parsed_no_subset, error));
+        MP_CHECK(test, !parsed_no_subset.blocks.genuine_reconciliation_failures.has_value());
+    }
 
     history.blocks.unresolved_reconciliation_failures = 0;
     MP_CHECK(test, strip_ansi(render_panel('H', history, ascii_options(80)))
+                       .find("pending rechecks") == std::string::npos);
+    MP_CHECK(test, strip_ansi(render_panel('H', history, ascii_options(80)))
                        .find("unresolved reconciliation errors") == std::string::npos);
     MP_CHECK(test, strip_ansi(render_summary(history, ascii_options(80)))
-                       .find("unresolved reconciliation errors") == std::string::npos);
+                       .find("pending rechecks") == std::string::npos);
     MP_CHECK(test, strip_ansi(render_panel('B', history, ascii_options(80)))
-                       .find("unresolved reconciliation errors") == std::string::npos);
+                       .find("pending rechecks") == std::string::npos);
     MP_CHECK(test, line_contains_both(
-                       strip_ansi(render_panel('H', history, detailed_console)),
-                       "Unresolved errors", "0"));
+                       strip_ansi(render_panel('N', history, detailed_console)),
+                       "Pending rechecks", "0"));
 
     history.blocks.unresolved_reconciliation_failures.reset();
     MP_CHECK(test, strip_ansi(render_summary(history, ascii_options(80)))
                        .find("12 unresolved reconciliation errors") != std::string::npos);
+    MP_CHECK(test, contains_colored(render_summary(history, color_console),
+                                    "243;139;168",
+                                    "12 unresolved reconciliation errors"));
     MP_CHECK(test, line_contains_both(
-                       strip_ansi(render_panel('H', history, detailed_console)),
-                       "Unresolved errors", "12"));
+                       strip_ansi(render_panel('N', history, detailed_console)),
+                       "Pending rechecks", "12"));
 
     history.blocks.unresolved_reconciliation_failures = 0;
     const std::string explicit_zero = format_pool_telemetry_json(history);
@@ -384,6 +480,127 @@ int main(int argc, char** argv) {
             }
             if (end == std::string::npos) break;
             start = end + 1;
+        }
+    }
+
+    // MP-UI-013: compact Performance reward/effort statistics, estimates,
+    // neutral >100% effort, unavailable N/A and N detailed methodology.
+    {
+        PoolTelemetrySnapshot mining = snapshot;
+        mining.network.difficulty = "8";
+        mining.estimated_graphrate_average = 13.82;
+        mining.credited_graphrate_average = 13.82;
+        mining.blocks.block_reward_atomic = 90'000'000'000ULL; // 0.09 XWP
+        mining.blocks.current_effort_ratio = 0.67;
+        mining.blocks.average_effort_ratio = 0.98;
+        mining.blocks.completed_effort_rounds = 4;
+        for (const unsigned width : {80u, 100u, 120u}) {
+            const auto summary = strip_ansi(render_summary(mining, ascii_options(width)));
+            MP_CHECK(test, line_contains_both(summary, "Block reward", "0.09 XWP"));
+            MP_CHECK(test, line_contains_both(summary, "Est. gross/day", "419.78 XWP"));
+            MP_CHECK(test, line_contains_both(summary, "Block effort",
+                                              "67% - avg 98%"));
+            MP_CHECK(test, !contains_line_wider_than(
+                               strip_ansi(render_summary(mining, ascii_options(width))),
+                               width));
+            // Existing Performance value column alignment includes new fields.
+            auto value_column = [&](const std::string& text, const std::string& label,
+                                    const std::string& value) {
+                std::size_t start = 0;
+                while (start <= text.size()) {
+                    const auto end = text.find('\n', start);
+                    const auto line = text.substr(
+                        start, end == std::string::npos ? std::string::npos : end - start);
+                    if (line.find(label) != std::string::npos &&
+                        line.find(value) != std::string::npos)
+                        return line.find(value);
+                    if (end == std::string::npos) break;
+                    start = end + 1;
+                }
+                return std::string::npos;
+            };
+            const auto perf_col = value_column(summary, "Effective rate", "13.82 g/s");
+            MP_CHECK(test, perf_col != std::string::npos);
+            MP_CHECK(test, value_column(summary, "Block reward", "0.09 XWP") == perf_col);
+            MP_CHECK(test, value_column(summary, "Est. gross/day", "419.78 XWP") == perf_col);
+            MP_CHECK(test, value_column(summary, "Block effort", "67% - avg 98%") == perf_col);
+        }
+        Options colored_mining = ascii_options(120);
+        colored_mining.color = true;
+        colored_mining.unicode = true;
+        const auto colored_summary = render_summary(mining, colored_mining);
+        MP_CHECK(test, contains_colored(colored_summary, "166;227;161", "0.09 XWP"));
+        MP_CHECK(test, contains_colored(colored_summary, "137;180;250", "419.78 XWP"));
+        MP_CHECK(test, contains_colored(colored_summary, "137;180;250", "18.5 s"));
+        MP_CHECK(test, contains_colored(colored_summary, "205;214;244",
+                                        "67% \u00b7 avg 98%"));
+        MP_CHECK(test, !contains_colored(colored_summary, "243;139;168",
+                                         "67% \u00b7 avg 98%"));
+
+        // Reward changes are reflected without hardcoded defaults.
+        PoolTelemetrySnapshot changed_reward = mining;
+        changed_reward.blocks.block_reward_atomic = 250'000'000'000ULL;
+        const auto changed_home =
+            strip_ansi(render_summary(changed_reward, ascii_options(100)));
+        MP_CHECK(test, line_contains_both(changed_home, "Block reward", "0.25 XWP"));
+        MP_CHECK(test, changed_home.find("0.09 XWP") == std::string::npos);
+        MP_CHECK(test, changed_home.find("419.78 XWP") == std::string::npos);
+
+        // Exceeding 100% effort is normal probabilistic behavior, not a fault.
+        PoolTelemetrySnapshot high_effort = mining;
+        high_effort.blocks.current_effort_ratio = 1.50;
+        const auto high_summary =
+            strip_ansi(render_summary(high_effort, ascii_options(100)));
+        MP_CHECK(test, line_contains_both(high_summary, "Block effort",
+                                          "150% - avg 98%"));
+        const auto colored_high = render_summary(high_effort, colored_mining);
+        MP_CHECK(test, contains_colored(colored_high, "205;214;244",
+                                        "150% \u00b7 avg 98%"));
+        MP_CHECK(test, !contains_colored(colored_high, "243;139;168",
+                                         "150% \u00b7 avg 98%"));
+        MP_CHECK(test, !contains_colored(colored_high, "249;226;175",
+                                         "150% \u00b7 avg 98%"));
+
+        // Unavailable authoritative data stays N/A rather than fabricated.
+        const auto missing_stats =
+            strip_ansi(render_summary(snapshot, ascii_options(100)));
+        MP_CHECK(test, line_contains_both(missing_stats, "Block reward", "N/A"));
+        MP_CHECK(test, line_contains_both(missing_stats, "Est. gross/day", "N/A"));
+        MP_CHECK(test, line_contains_both(missing_stats, "Block effort", "N/A"));
+
+        Options mining_detailed = ascii_options(80);
+        mining_detailed.compact = false;
+        mining_detailed.verbosity = 2;
+        const auto mining_network =
+            strip_ansi(render_panel('N', mining, mining_detailed));
+        MP_CHECK(test, line_contains_both(mining_network, "Block reward", "0.09 XWP"));
+        MP_CHECK(test, line_contains_both(mining_network, "Est. gross/day", "419.78 XWP"));
+        MP_CHECK(test, line_contains_both(mining_network, "Reward source",
+                                          "template expected_reward"));
+        MP_CHECK(test, line_contains_both(mining_network, "Estimate basis",
+                                          "not matured earnings"));
+        MP_CHECK(test, line_contains_both(mining_network, "Current effort", "67%"));
+        MP_CHECK(test, line_contains_both(mining_network, "Average effort", "98%"));
+        MP_CHECK(test, line_contains_both(mining_network, "Completed rounds", "4"));
+        MP_CHECK(test, line_contains_both(mining_network, "Effort basis",
+                                          "job network difficulty"));
+        MP_CHECK(test, line_contains_both(mining_network, "Round scope",
+                                          "pool block candidate completes a round"));
+        const auto missing_network =
+            strip_ansi(render_panel('N', snapshot, mining_detailed));
+        MP_CHECK(test, line_contains_both(missing_network, "Reward source",
+                                          "N/A (no template reward)"));
+        for (const unsigned width : {40u, 60u, 80u, 100u, 120u}) {
+            Options options = ascii_options(width);
+            for (const char key : {'H', 'N'}) {
+                const auto rendered = strip_ansi(render_panel(key, mining, options));
+                MP_CHECK(test, !contains_line_wider_than(rendered, width));
+            }
+            Options detailed = ascii_options(width);
+            detailed.compact = false;
+            detailed.verbosity = 2;
+            MP_CHECK(test, !contains_line_wider_than(
+                               strip_ansi(render_panel('N', mining, detailed)), width));
         }
     }
 

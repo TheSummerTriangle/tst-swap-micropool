@@ -247,13 +247,18 @@ SubmissionRpcResult header_result(const SubmissionRpcCommand& command,
 struct ControllerRig {
     std::vector<SubmissionRpcCommand> commands;
     std::unique_ptr<BlockSubmissionController> controller;
+    bool fail_sink = false;
 
     void init(const JobRegistry& registry, bool submission_enabled = true,
               BlockLifecycleLimits limits = {}, std::uint64_t session_id = 7) {
         commands.clear();
         controller = std::make_unique<BlockSubmissionController>(
             registry, limits, submission_enabled,
-            [this](const SubmissionRpcCommand& command, std::string&) {
+            [this](const SubmissionRpcCommand& command, std::string& error) {
+                if (fail_sink) {
+                    error = "synthetic_sink_failure";
+                    return false;
+                }
                 commands.push_back(command);
                 return true;
             },
@@ -1005,6 +1010,103 @@ void test_unresolved_reconciliation_gauge_and_archive_window(
         MP_EQ(test, metrics.cumulative.reconciliation_errors, 1u);
         MP_EQ(test, metrics.current.unresolved_reconciliation_failures, 0u);
         MP_EQ(test, rig.controller->metrics().cumulative.submission_attempts, 1u);
+    }
+}
+
+// MP-UI-013R1: unresolved reconciliation records keep their aggregate gauge,
+// but only contradictory evidence and internal enqueue failures count as
+// genuine failures. Timeouts, daemon query failures and temporary daemon
+// unsynchronization are transient deferrals.
+void test_reconciliation_cause_classification(mp_test::Runner& test,
+                                              const FixtureData& fixture) {
+    enum class Fault { refused, timeout, unsynchronized, contradictory, enqueue };
+    for (const Fault fault : {Fault::refused, Fault::timeout, Fault::unsynchronized,
+                              Fault::contradictory, Fault::enqueue}) {
+        SubmitSetup setup(fixture);
+        ControllerRig rig;
+        BlockLifecycleLimits limits;
+        limits.reconciliation_interval_ms = 30;
+        rig.init(*setup.registry, true, limits);
+        MP_CHECK(test, rig.controller->admit_candidate(
+            *setup.receipt, setup.built, setup.chain, 2000,
+            std::optional<Hash32>{setup.expected_hash}).status ==
+            CandidateLedgerStatus::admitted);
+        std::uint64_t now = 2000;
+        pump_once(rig, now, setup.chain);
+        rig.controller->on_result(accepted_result(rig.commands.front()), now + 1);
+        now += 2;
+        complete_reconciliation_to_canonical(
+            rig, now, setup.chain, setup.height, setup.expected_hash,
+            setup.height + 1, setup.expected_hash, false);
+        MP_EQ(test, rig.controller->metrics().current.unresolved_reconciliation_failures, 0u);
+        MP_EQ(test, rig.controller->metrics().current.genuine_reconciliation_failures, 0u);
+
+        now += 100;
+        std::uint64_t expect_genuine = 0;
+        switch (fault) {
+        case Fault::refused:
+            pump_until_command(rig, now, setup.chain, SubmissionRpcKind::get_info);
+            rig.controller->on_result(
+                failed_status_result(rig.commands.front(), RpcError::connect_refused), now);
+            break;
+        case Fault::timeout:
+            pump_until_command(rig, now, setup.chain, SubmissionRpcKind::get_info);
+            rig.controller->on_result(
+                failed_status_result(rig.commands.front(), RpcError::timeout), now);
+            break;
+        case Fault::unsynchronized: {
+            pump_until_command(rig, now, setup.chain, SubmissionRpcKind::get_info);
+            auto result = info_result(rig.commands.front(), setup.height + 1,
+                                      setup.expected_hash);
+            result.info->target_height = setup.height + 10;
+            rig.controller->on_result(result, now);
+            break;
+        }
+        case Fault::contradictory: {
+            expect_genuine = 1;
+            pump_until_command(rig, now, setup.chain, SubmissionRpcKind::get_info);
+            rig.controller->on_result(
+                info_result(rig.commands.front(), setup.height + 1, setup.expected_hash),
+                now);
+            ++now;
+            pump_until_command(rig, now, setup.chain,
+                               SubmissionRpcKind::get_block_header_by_hash);
+            Hash32 other = setup.expected_hash;
+            other[0] ^= 0xffu;
+            rig.controller->on_result(
+                header_result(rig.commands.front(), setup.height, other, Hash32{}, 0, false),
+                now);
+            break;
+        }
+        case Fault::enqueue:
+            expect_genuine = 1;
+            rig.fail_sink = true;
+            pump_once(rig, now, setup.chain);
+            rig.fail_sink = false;
+            break;
+        }
+        auto metrics = rig.controller->metrics();
+        MP_EQ(test, metrics.current.unresolved_reconciliation_failures, 1u);
+        MP_EQ(test, metrics.current.genuine_reconciliation_failures, expect_genuine);
+        const auto json = format_block_lifecycle_metrics(metrics);
+        MP_CHECK(test, json.find("\"genuine_reconciliation_failures\":" +
+                                 std::to_string(expect_genuine) + ",") !=
+                           std::string::npos);
+        // The aggregate observation (and legacy error counter) is unchanged.
+        const auto snaps = rig.controller->snapshots();
+        MP_CHECK(test, snaps[0].last_observation ==
+                           (fault == Fault::timeout
+                                ? ReconciliationObservation::inconclusive_timeout
+                                : ReconciliationObservation::inconclusive_contradictory));
+
+        // A later conclusive recheck clears both the aggregate and genuine counts.
+        now += 100;
+        complete_reconciliation_to_canonical(
+            rig, now, setup.chain, setup.height, setup.expected_hash,
+            setup.height + 1, setup.expected_hash, false);
+        metrics = rig.controller->metrics();
+        MP_EQ(test, metrics.current.unresolved_reconciliation_failures, 0u);
+        MP_EQ(test, metrics.current.genuine_reconciliation_failures, 0u);
     }
 }
 
@@ -2094,6 +2196,7 @@ int main(int argc, char** argv) {
         test_confirmation_maturity_and_reorganizations(test, fixture);
         test_reconciliation_faults_and_contradictions(test, fixture);
         test_unresolved_reconciliation_gauge_and_archive_window(test, fixture);
+        test_reconciliation_cause_classification(test, fixture);
         test_capacity_saturation_shutdown_and_reconciliation_repeat(test, fixture);
         test_fabricated_and_edge_eligibility_regressions(test, fixture);
         test_late_result_identity_and_idempotency(test, fixture);

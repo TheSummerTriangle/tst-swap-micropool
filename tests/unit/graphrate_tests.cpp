@@ -137,6 +137,10 @@ void test_telemetry_roundtrip_for_new_fields(mp_test::Runner& test) {
     worker.stale_reasons.height_advanced = 1;
     snapshot.workers.push_back(worker);
     snapshot.network.difficulty = "2";
+    snapshot.blocks.block_reward_atomic = 90'000'000'000ULL;
+    snapshot.blocks.current_effort_ratio = 0.67;
+    snapshot.blocks.average_effort_ratio = 0.98;
+    snapshot.blocks.completed_effort_rounds = 4;
 
     const std::string text = format_pool_telemetry_json(snapshot);
     PoolTelemetrySnapshot parsed;
@@ -160,6 +164,13 @@ void test_telemetry_roundtrip_for_new_fields(mp_test::Runner& test) {
     MP_CHECK(test, parsed.rolling_graphrate_average.has_value() &&
                         near(*parsed.rolling_graphrate_average, 42.25));
     MP_CHECK(test, near(parsed.pool.accepted_work_total, 195.7));
+    MP_CHECK(test, parsed.blocks.block_reward_atomic ==
+                       std::optional<std::uint64_t>{90'000'000'000ULL});
+    MP_CHECK(test, parsed.blocks.current_effort_ratio.has_value() &&
+                       near(*parsed.blocks.current_effort_ratio, 0.67));
+    MP_CHECK(test, parsed.blocks.average_effort_ratio.has_value() &&
+                       near(*parsed.blocks.average_effort_ratio, 0.98));
+    MP_EQ(test, parsed.blocks.completed_effort_rounds, 4u);
     MP_EQ(test, parsed.pool.stale_reasons.expired, 5u);
     MP_EQ(test, parsed.pool.stale_reasons.mining_paused, 2u);
     MP_EQ(test, parsed.pool.stale_reasons.mismatched, 1u);
@@ -196,6 +207,10 @@ void test_telemetry_roundtrip_for_new_fields(mp_test::Runner& test) {
                        std::string::npos);
     MP_EQ(test, legacy.graphrate_elapsed_ms, 0u);
     MP_EQ(test, legacy.pool.stale_reasons.expired, 0u);
+    MP_CHECK(test, !legacy.blocks.block_reward_atomic.has_value());
+    MP_CHECK(test, !legacy.blocks.current_effort_ratio.has_value());
+    MP_CHECK(test, !legacy.blocks.average_effort_ratio.has_value());
+    MP_EQ(test, legacy.blocks.completed_effort_rounds, 0u);
     MP_EQ(test, legacy.workers.size(), 1u);
     if (!legacy.workers.empty()) {
         MP_CHECK(test, near(legacy.workers[0].estimated_graphrate_average, 16.0));
@@ -208,6 +223,60 @@ void test_telemetry_roundtrip_for_new_fields(mp_test::Runner& test) {
         rejected, error));
 }
 
+void test_block_effort_tracker(mp_test::Runner& test) {
+    // No work yet: current round is explicitly 0%, completed average N/A.
+    BlockEffortTracker fresh;
+    MP_CHECK(test, fresh.current_effort_ratio().has_value());
+    MP_EQ(test, *fresh.current_effort_ratio(), 0.0);
+    MP_CHECK(test, !fresh.average_effort_ratio().has_value());
+    MP_EQ(test, fresh.completed_rounds(), 0u);
+
+    // Accepted share work is normalized by the job network difficulty. A
+    // difficulty change accumulates without resetting the current round.
+    fresh.record_accepted_share(1.0, 2.0);
+    MP_CHECK(test, near(*fresh.current_effort_ratio(), 0.5));
+    fresh.record_accepted_share(1.0, 4.0);
+    MP_CHECK(test, near(*fresh.current_effort_ratio(), 0.75));
+    // Invalid/non-positive difficulty or work is ignored (never fabricated).
+    fresh.record_accepted_share(1.0, 0.0);
+    fresh.record_accepted_share(0.0, 2.0);
+    MP_CHECK(test, near(*fresh.current_effort_ratio(), 0.75));
+
+    // Completing a pool round records its effort and starts a new round.
+    fresh.complete_pool_round();
+    MP_CHECK(test, near(*fresh.current_effort_ratio(), 0.0));
+    MP_CHECK(test, near(*fresh.average_effort_ratio(), 0.75));
+    MP_EQ(test, fresh.completed_rounds(), 1u);
+
+    // Over-100% effort is normal and remains an exact neutral ratio.
+    fresh.record_accepted_share(5.0, 2.0);
+    fresh.complete_pool_round();
+    MP_CHECK(test, near(*fresh.average_effort_ratio(), (0.75 + 2.5) / 2.0));
+    MP_EQ(test, fresh.completed_rounds(), 2u);
+    MP_CHECK(test, fresh.current_effort_ratio().has_value());
+    MP_EQ(test, *fresh.current_effort_ratio(), 0.0);
+    // After completion with no accepted work the new round stays empty.
+    fresh.complete_pool_round();
+    MP_EQ(test, fresh.completed_rounds(), 2u);
+
+    // Restart boundary: recovered prior state makes the current round unknown
+    // and completed history is not reconstructed. A new pool block resumes
+    // tracking from a clean known round without inventing a completed round.
+    BlockEffortTracker restarted(false);
+    MP_CHECK(test, !restarted.current_effort_ratio().has_value());
+    MP_CHECK(test, !restarted.average_effort_ratio().has_value());
+    restarted.record_accepted_share(1.0, 2.0);
+    MP_CHECK(test, !restarted.current_effort_ratio().has_value());
+    restarted.complete_pool_round();
+    MP_EQ(test, restarted.completed_rounds(), 0u);
+    MP_CHECK(test, !restarted.average_effort_ratio().has_value());
+    restarted.record_accepted_share(1.0, 2.0);
+    MP_CHECK(test, near(*restarted.current_effort_ratio(), 0.5));
+    restarted.complete_pool_round();
+    MP_EQ(test, restarted.completed_rounds(), 1u);
+    MP_CHECK(test, near(*restarted.average_effort_ratio(), 0.5));
+}
+
 } // namespace
 
 int main() {
@@ -216,6 +285,7 @@ int main() {
         test_protocol_grounded_conversions(test);
         test_rolling_window_uses_elapsed_time_and_is_bounded(test);
         test_telemetry_roundtrip_for_new_fields(test);
+        test_block_effort_tracker(test);
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
         return 1;

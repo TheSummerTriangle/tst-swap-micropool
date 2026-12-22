@@ -1008,6 +1008,7 @@ void DaemonBridgeState::handle_template_success(
     event.tip = tip;
     event.snapshot = effective;
     event.template_id = effective->template_id();
+    event.expected_reward = templ.expected_reward;
     event.validation_ns = templ.validation_ns;
     event.source_generation = status_generation_;
     event.request_generation = request_generation;
@@ -1836,6 +1837,7 @@ void BridgeEventQueue::merge_authority(BridgeEvent& pending,
     pending.source_generation = incoming.source_generation;
     pending.request_generation = incoming.request_generation;
     pending.template_id = incoming.template_id;
+    pending.expected_reward = incoming.expected_reward;
     pending.validation_ns = incoming.validation_ns;
     pending.snapshot = incoming.snapshot;
 }
@@ -1958,6 +1960,7 @@ bool BridgeEventQueue::pop(TemplateSourceEvent& event) {
             bridge_event.snapshot->previous_hash();
         event.publication.metadata.network_difficulty =
             bridge_event.snapshot->network_difficulty();
+        event.publication.expected_reward = bridge_event.expected_reward;
         event.publication.admitted_snapshot = bridge_event.snapshot;
         event.publication.validation_ns = bridge_event.validation_ns;
         event.publication.source_generation = bridge_event.source_generation;

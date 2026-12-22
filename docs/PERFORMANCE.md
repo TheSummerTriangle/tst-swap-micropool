@@ -478,3 +478,49 @@ run or production qualification. Block discovery is probabilistic. The new
 pool's CPU use was higher in this window while resident memory was ~17.9x lower
 on mean. This comparison does not repeat the MP-007 campaigns or close any open
 performance gate; see [RELEASE-GATES.md](RELEASE-GATES.md).
+
+
+## MP-UI-013 reward and block-effort presentation model
+
+The Overview Performance group presents four derived mining statistics without
+adding another panel or any authoritative accounting path:
+
+- **Block reward:** current immutable template's authoritative daemon
+  `getblocktemplate.expected_reward` in atomic units divided by Swap's
+  1,000,000,000,000 atomic units per XWP (`CRYPTONOTE_DISPLAY_DECIMAL_POINT=12`).
+  The template reward is the coinbase output total and therefore **includes the
+  transaction fees** of that template, not only the base emission.
+  The value travels from the existing bridge template publication into the
+  server snapshot as optional `blocks.block_reward_atomic`; fixture/mock
+  publications without a reward report `N/A`, never a hardcoded value.
+- **Estimated gross XWP per day (`Est. gross/day`):** `86400 / T_block * reward` using the
+  unrounded effective pool graph rate and exact template difficulty in the
+  existing validated time-to-find model. It is a gross estimate, not actual
+  matured earnings, and shows `N/A` when reward, difficulty or effective rate
+  is unavailable.
+- **Current block effort:** accepted share work normalized by the exact network
+  difficulty bound to each share's immutable job
+  (`share_difficulty / network_difficulty`), accumulated for the current pool
+  round. Changing difficulty therefore accumulates without resetting earlier
+  work; job transitions and worker reconnects do not reset it; external network
+  blocks (other miners finding blocks) never reset it. Only a new network block
+  candidate admitted by this pool completes a round.
+- **Average block effort:** arithmetic mean of completed-round effort ratios in
+  the current server process. A candidate found by the pool completes a round
+  even if it is later orphaned, so orphan/reorg updates do not erase spent
+  effort or fabricate a different history. Effort is bounded display-only
+  in-memory state with no persistence writes; after a restart with recovered
+  prior state, current effort is `N/A` until a new pool block boundary and
+  completed-round history is `N/A` until a new round completes (never
+  reconstructed by assumption).
+- **Known limitation (stale block-finding shares):** a share that solves a
+  network block but is answered stale (mining pause, retired job) still goes
+  through candidate construction and completes the round, yet its own share work
+  is not credited to effort. The omission is one share's difficulty against
+  network difficulty and is not compensated or estimated.
+
+Effort values are rendered neutrally; values above 100% are normal
+probabilistic behavior, not a fault. The authoritative `Block reward` uses green,
+model estimates (including `Est. gross/day`) blue, and detailed source/estimate/round-scope methodology remains in
+the N panel. Actual rendered 80/120-column console previews are retained in
+`docs/receipts/mp-ui-013/screenshots/`.

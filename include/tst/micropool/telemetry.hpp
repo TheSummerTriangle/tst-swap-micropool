@@ -168,6 +168,20 @@ struct BlockTelemetry {
     std::uint64_t eligibility_failures = 0;
     std::uint64_t reconciliation_errors = 0;
     std::optional<std::uint64_t> unresolved_reconciliation_failures;
+    // Subset of the unresolved gauge that is a genuine failure (contradictory
+    // chain evidence or internal enqueue failure). Absent in older snapshots,
+    // in which case every unresolved record is presented as a pending recheck.
+    std::optional<std::uint64_t> genuine_reconciliation_failures;
+    // Authoritative expected block reward in atomic XWP units (1e12/XWP)
+    // from the current template path; absent when unavailable.
+    std::optional<std::uint64_t> block_reward_atomic;
+    // Display-only block effort ratios (1.0 = 100%) normalized per accepted
+    // share by its job network difficulty. Current is null when unknown after
+    // restart or before reliable pool-round tracking; average is null until a
+    // pool round completes in this process.
+    std::optional<double> current_effort_ratio;
+    std::optional<double> average_effort_ratio;
+    std::uint64_t completed_effort_rounds = 0;
     std::uint64_t total_candidates = 0;
     std::uint64_t current_admitted = 0;
     std::uint64_t current_submission_pending = 0;

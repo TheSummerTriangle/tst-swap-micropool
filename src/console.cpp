@@ -533,6 +533,63 @@ NetworkEstimate estimate_network(const PoolTelemetrySnapshot& s) {
     return out;
 }
 
+std::optional<long double> block_reward_xwp(const PoolTelemetrySnapshot& s) {
+    if (!s.blocks.block_reward_atomic) return std::nullopt;
+    const long double reward =
+        static_cast<long double>(*s.blocks.block_reward_atomic) /
+        static_cast<long double>(swap_atomic_units_per_xwp);
+    if (!std::isfinite(reward) || reward < 0.0L) return std::nullopt;
+    return reward;
+}
+
+std::optional<long double> estimated_daily_reward_xwp(
+    const PoolTelemetrySnapshot& s) {
+    const auto reward = block_reward_xwp(s);
+    if (!reward) return std::nullopt;
+    const NetworkEstimate estimate = estimate_network(s);
+    if (!estimate.block_time_available) return std::nullopt;
+    const long double daily =
+        86400.0L / estimate.block_seconds * *reward;
+    if (!std::isfinite(daily) || daily < 0.0L) return std::nullopt;
+    return daily;
+}
+
+std::string fmt_xwp(long double value) {
+    if (!std::isfinite(value) || value < 0.0L) return "N/A";
+    std::ostringstream out;
+    out << std::fixed;
+    if (value >= 0.01L) out << std::setprecision(2);
+    else if (value >= 0.0001L) out << std::setprecision(4);
+    else if (value >= 0.000001L) out << std::setprecision(6);
+    else out << std::setprecision(8);
+    out << static_cast<double>(value) << " XWP";
+    return out.str();
+}
+
+std::optional<double> valid_effort_ratio(const std::optional<double>& ratio) {
+    if (!ratio || !std::isfinite(*ratio) || *ratio < 0.0) return std::nullopt;
+    return *ratio;
+}
+
+std::string fmt_effort_percent(double ratio) {
+    if (!std::isfinite(ratio) || ratio < 0.0) return "N/A";
+    const long double percent = static_cast<long double>(ratio) * 100.0L;
+    if (percent > 0.0L && percent < 0.5L) return "<1%";
+    std::ostringstream out;
+    out << std::llround(percent) << '%';
+    return out.str();
+}
+
+std::string effort_summary(const PoolTelemetrySnapshot& s, bool unicode) {
+    const auto current = valid_effort_ratio(s.blocks.current_effort_ratio);
+    const auto average = valid_effort_ratio(s.blocks.average_effort_ratio);
+    if (!current && !average) return "N/A";
+    const std::string separator = unicode ? " \u00b7 " : " - ";
+    return std::string(current ? fmt_effort_percent(*current) : "N/A") +
+           separator + "avg " +
+           (average ? fmt_effort_percent(*average) : std::string("N/A"));
+}
+
 std::string short_hash(const std::string& hash, bool unicode) {
     if (hash.empty()) return "N/A";
     if (hash.size() <= 16) return hash;
@@ -956,13 +1013,40 @@ std::string_view acceptance_color(const PoolStatusTelemetry& pool) {
            pool.accepted_shares ? c_green : c_overlay;
 }
 
+// Reconciliation presentation split. `live` snapshots carry the unresolved
+// gauge; the optional genuine subset (contradictory evidence / internal
+// enqueue failure) is red, the remainder are transient pending rechecks
+// (yellow). Snapshots without the genuine subset keep every unresolved record
+// as a pending recheck; legacy snapshots without the gauge keep the red
+// cumulative fallback.
+struct ReconciliationView {
+    bool live = false;
+    std::uint64_t pending = 0;
+    std::uint64_t genuine = 0;
+    std::uint64_t legacy_errors = 0;
+    std::uint64_t total() const { return pending + genuine + legacy_errors; }
+};
+
+ReconciliationView reconciliation_view(const PoolTelemetrySnapshot& s) {
+    ReconciliationView v;
+    if (s.blocks.unresolved_reconciliation_failures) {
+        v.live = true;
+        const std::uint64_t unresolved = *s.blocks.unresolved_reconciliation_failures;
+        v.genuine = std::min(s.blocks.genuine_reconciliation_failures.value_or(0u),
+                             unresolved);
+        v.pending = unresolved - v.genuine;
+    } else {
+        v.legacy_errors = s.blocks.reconciliation_errors;
+    }
+    return v;
+}
+
 Block home_block(const PoolTelemetrySnapshot& s, const Options& o,
                  const RenderState& state, bool diagnostics) {
     (void)diagnostics;
     const RuntimeConditions conditions = runtime_conditions(s, o.unicode);
     const bool detailed = !o.compact;
-    const auto unresolved = s.blocks.unresolved_reconciliation_failures.value_or(
-        s.blocks.reconciliation_errors);
+    const ReconciliationView recon = reconciliation_view(s);
 
     std::string state_text;
     std::string_view state_rgb = c_text;
@@ -1080,6 +1164,17 @@ Block home_block(const PoolTelemetrySnapshot& s, const Options& o,
             p.field("Time to find", fmt_span_seconds(estimate.block_seconds), c_blue);
         else if (detailed)
             p.field("Time to find", "N/A", c_overlay);
+        const auto reward = block_reward_xwp(s);
+        p.field("Block reward", reward ? fmt_xwp(*reward) : "N/A",
+                reward ? c_green : c_overlay);
+        const auto daily_reward = estimated_daily_reward_xwp(s);
+        p.field("Est. gross/day", daily_reward ? fmt_xwp(*daily_reward) : "N/A",
+                daily_reward ? c_blue : c_overlay);
+        const std::string effort = effort_summary(s, o.unicode);
+        const bool effort_known =
+            valid_effort_ratio(s.blocks.current_effort_ratio).has_value() ||
+            valid_effort_ratio(s.blocks.average_effort_ratio).has_value();
+        p.field("Block effort", effort, effort_known ? c_text : c_overlay);
         if (s.network.height)
             p.field("Height", fmt_uint(*s.network.height), c_text);
         else if (detailed)
@@ -1110,9 +1205,6 @@ Block home_block(const PoolTelemetrySnapshot& s, const Options& o,
             p.field("Accepted", fmt_uint(s.blocks.daemon_accepted), c_blue);
             p.field("Attempts", fmt_uint(s.blocks.submission_attempts), c_text);
             p.field("Rejected", fmt_uint(s.blocks.daemon_rejected), c_red);
-            p.field("Reconcile errors", fmt_uint(s.blocks.reconciliation_errors),
-                    c_overlay);
-            p.field("Unresolved errors", fmt_uint(unresolved), unresolved ? c_red : c_overlay);
         }
     };
 
@@ -1142,11 +1234,16 @@ Block home_block(const PoolTelemetrySnapshot& s, const Options& o,
         Block single = p.take();
         out.insert(out.end(), single.begin(), single.end());
     }
-    Panel warnings(o.width, o.unicode, 13);
+    const unsigned warnings_label_width =
+        recon.pending ? 14u : 13u;
+    Panel warnings(o.width, o.unicode, warnings_label_width);
     const auto warn = [&](std::string_view label, std::string_view text, std::string_view rgb) {
         const auto width = std::clamp(o.width, 20u, 200u);
+        const unsigned text_width = width > warnings_label_width + 4
+                                        ? width - warnings_label_width - 4
+                                        : 4u;
         warnings.field(label, detailed ? std::string(text) :
-                       clip(clean(text, o.unicode), std::max(4u, width - 17), o.unicode), rgb);
+                       clip(clean(text, o.unicode), std::max(4u, text_width), o.unicode), rgb);
     };
     if (conditions.paused && !conditions.pause_reason.empty())
         warn("Paused", conditions.pause_reason, c_red);
@@ -1163,8 +1260,13 @@ Block home_block(const PoolTelemetrySnapshot& s, const Options& o,
         warn("Storage", "Integrity check failed", c_red);
     if (s.persistence.enabled && s.persistence.commit_errors)
         warn("Storage", fmt_uint(s.persistence.commit_errors) + " commit errors", c_red);
-    if (unresolved)
-        warn("Warning", fmt_uint(unresolved) + " unresolved reconciliation errors", c_red);
+    if (recon.pending)
+        warn("Reconciliation", fmt_uint(recon.pending) + " pending rechecks", c_yellow);
+    if (recon.genuine)
+        warn("Warning", fmt_uint(recon.genuine) + " reconciliation failures", c_red);
+    if (recon.legacy_errors)
+        warn("Warning", fmt_uint(recon.legacy_errors) +
+                            " unresolved reconciliation errors", c_red);
     if (s.blocks.eligibility_failures)
         warn("Warning", fmt_uint(s.blocks.eligibility_failures) + " eligibility failures", c_red);
     for (auto& row : warnings.take()) out.push_back(std::move(row));
@@ -1358,10 +1460,15 @@ Block panel_blocks(const PoolTelemetrySnapshot& s, const Options& o,
         right.field("Unknown", fmt_uint(s.blocks.unknown_outcomes),
                     count_color(s.blocks.unknown_outcomes, c_yellow));
     });
-    const auto unresolved = s.blocks.unresolved_reconciliation_failures.value_or(
-        s.blocks.reconciliation_errors);
-    if (unresolved > 0)
-        p.field("Warning", fmt_uint(unresolved) +
+    const ReconciliationView recon = reconciliation_view(s);
+    if (recon.pending > 0)
+        p.field("Reconciliation", fmt_uint(recon.pending) + " pending rechecks",
+                c_yellow);
+    if (recon.genuine > 0)
+        p.field("Warning", fmt_uint(recon.genuine) + " reconciliation failures",
+                c_red);
+    if (recon.legacy_errors > 0)
+        p.field("Warning", fmt_uint(recon.legacy_errors) +
                                " unresolved reconciliation errors", c_red);
     if (s.blocks.eligibility_failures > 0)
         p.field("Warning", fmt_uint(s.blocks.eligibility_failures) +
@@ -1596,6 +1703,66 @@ Block panel_network(const PoolTelemetrySnapshot& s, const Options& o) {
     panel_columns(p, o, detailed ? 17u : 13u, node_fields, network_fields);
     if (s.daemon.present && !s.daemon.last_error.empty())
         p.field("Last error", s.daemon.last_error, c_red);
+    if (detailed) {
+        const ReconciliationView recon = reconciliation_view(s);
+        p.subheader("Reconciliation");
+        p.field("Pending rechecks", fmt_uint(recon.pending + recon.legacy_errors),
+                recon.legacy_errors ? c_red
+                                    : (recon.pending ? c_yellow : c_overlay));
+        p.field("Genuine failures", fmt_uint(recon.genuine),
+                recon.genuine ? c_red : c_overlay);
+        p.field("Reconcile errors", fmt_uint(s.blocks.reconciliation_errors),
+                c_overlay);
+        p.field("Eligibility failures", fmt_uint(s.blocks.eligibility_failures),
+                s.blocks.eligibility_failures ? c_red : c_overlay);
+        std::string reasons;
+        for (const auto& block : s.blocks.candidates) {
+            if (!block.eligibility_failed ||
+                block.last_eligibility_failure.empty())
+                continue;
+            if (reasons.find(block.last_eligibility_failure) !=
+                std::string::npos)
+                continue;
+            if (!reasons.empty()) reasons += "; ";
+            reasons += block.last_eligibility_failure;
+        }
+        if (!reasons.empty())
+            p.field("Failure reasons", reasons, c_red);
+    }
+    if (detailed) {
+        const auto reward = block_reward_xwp(s);
+        const auto daily_reward = estimated_daily_reward_xwp(s);
+        const auto current_effort =
+            valid_effort_ratio(s.blocks.current_effort_ratio);
+        const auto average_effort =
+            valid_effort_ratio(s.blocks.average_effort_ratio);
+        p.subheader("Rewards & effort");
+        p.field("Block reward", reward ? fmt_xwp(*reward) : "N/A",
+                reward ? c_green : c_overlay);
+        p.field("Est. gross/day", daily_reward ? fmt_xwp(*daily_reward) : "N/A",
+                daily_reward ? c_blue : c_overlay);
+        p.field("Reward source",
+                s.blocks.block_reward_atomic
+                    ? "template expected_reward"
+                    : "N/A (no template reward)",
+                c_overlay);
+        p.field("Estimate basis",
+                "gross estimate from effective rate; not matured earnings",
+                c_overlay);
+        p.field("Current effort",
+                current_effort ? fmt_effort_percent(*current_effort) : "N/A",
+                current_effort ? c_text : c_overlay);
+        p.field("Average effort",
+                average_effort ? fmt_effort_percent(*average_effort) : "N/A",
+                average_effort ? c_text : c_overlay);
+        p.field("Completed rounds",
+                fmt_uint(s.blocks.completed_effort_rounds), c_overlay);
+        p.field("Effort basis",
+                "accepted share work / job network difficulty", c_overlay);
+        p.field("Round scope",
+                "pool block candidate completes a round; external blocks do not reset; orphaned blocks keep completed effort",
+                c_overlay);
+    }
     p.rule();
     return p.take();
 }

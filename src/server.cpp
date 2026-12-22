@@ -834,6 +834,7 @@ struct Server::Impl {
 
     std::vector<std::unique_ptr<Connection>> connections_;
     std::shared_ptr<const TemplateSnapshot> current_template_;
+    std::optional<std::uint64_t> current_expected_reward_;
     std::uint64_t template_published_ms_ = 0;
     std::deque<std::shared_ptr<const TemplateSnapshot>> retained_templates_;
     bool authoritative_tip_known_ = false;
@@ -850,6 +851,7 @@ struct Server::Impl {
     ServerMetrics metrics_;
     std::map<std::uint64_t, SessionTelemetryState> session_telemetry_;
     double accepted_work_total_ = 0.0;
+    BlockEffortTracker effort_tracker_;
     RollingGraphrateEstimator graphrate_estimator_;
     std::optional<double> last_rolling_graphrate_average_;
     std::uint64_t pause_started_ms_ = 0;
@@ -1164,6 +1166,13 @@ struct Server::Impl {
                         recovery_result.error;
                 return false;
             }
+            const bool prior_effort_state =
+                recovery_result.status == RecoveryStatus::recovered_from_crash ||
+                recovery_result.status ==
+                    RecoveryStatus::interrupted_initialization ||
+                !recovery_result.recovered_candidates.empty() ||
+                !recovery_result.archived_candidates.empty();
+            if (prior_effort_state) effort_tracker_.mark_current_round_unknown();
             std::uint32_t epoch = persistence->current_nonce_epoch();
             std::uint32_t first_sequence = persistence->next_nonce_sequence();
 #if defined(MP_TEST_HOOKS)
@@ -1625,6 +1634,7 @@ struct Server::Impl {
     }
 
     void clear_current_template() {
+        current_expected_reward_.reset();
         if (!current_template_) return;
         const TemplateSnapshot* old_ptr = current_template_.get();
         auto previous = std::move(current_template_);
@@ -2065,6 +2075,7 @@ struct Server::Impl {
         if (identical) {
             ++metrics_.template_admissions;
             ++metrics_.template_refreshes;
+            current_expected_reward_ = publication.expected_reward;
             template_published_ms_ = now;
             work_deadline_ms_ = event_work_deadline;
             work_lease_template_ = event_work_template;
@@ -2134,6 +2145,7 @@ struct Server::Impl {
         while (retained_templates_.size() > config_.max_retained_templates)
             pop_retained_template();
         set_current_template(snapshot);
+        current_expected_reward_ = publication.expected_reward;
         template_published_ms_ = now;
         work_deadline_ms_ = event_work_deadline;
         work_lease_template_ = event_work_template;
@@ -2611,6 +2623,7 @@ struct Server::Impl {
                 receipt, built, current_fresh_chain_state(now_ms), now_ms,
                 expected_mock_block_hash_);
             if (ledger_result.status == CandidateLedgerStatus::admitted) {
+                effort_tracker_.complete_pool_round();
                 if (hooks_.after_candidate_admitted) hooks_.after_candidate_admitted();
             } else if (ledger_result.status == CandidateLedgerStatus::identity_conflict ||
                        ledger_result.status == CandidateLedgerStatus::invalid_receipt) {
@@ -2905,6 +2918,8 @@ struct Server::Impl {
                 ++metrics_.accepted_shares;
                 const double work = uint128_to_display_double(receipt.share_difficulty());
                 accepted_work_total_ += work;
+                effort_tracker_.record_accepted_share(
+                    work, uint128_to_display_double(receipt.network_difficulty()));
                 if (auto* state = session_state()) {
                     ++state->accepted;
                     state->accepted_work += work;
@@ -3546,6 +3561,13 @@ struct Server::Impl {
         b.reconciliation_errors = lifecycle.cumulative.reconciliation_errors;
         b.unresolved_reconciliation_failures =
             lifecycle.current.unresolved_reconciliation_failures;
+        b.genuine_reconciliation_failures =
+            lifecycle.current.genuine_reconciliation_failures;
+        if (current_template_ && current_expected_reward_)
+            b.block_reward_atomic = *current_expected_reward_;
+        b.current_effort_ratio = effort_tracker_.current_effort_ratio();
+        b.average_effort_ratio = effort_tracker_.average_effort_ratio();
+        b.completed_effort_rounds = effort_tracker_.completed_rounds();
         b.total_candidates = lifecycle.current.total_candidates;
         b.current_admitted = lifecycle.current.admitted;
         b.current_submission_pending = lifecycle.current.submission_pending;

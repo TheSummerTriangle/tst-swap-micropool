@@ -76,9 +76,37 @@ record aging out of the retry window clears its contribution. Server telemetry
 schema v2 carries this gauge as optional additive
 `blocks.unresolved_reconciliation_failures`; explicit `0` distinguishes a
 recovered daemon from a legacy snapshot that omits the field. The console uses
-the gauge when present and falls back to cumulative `reconciliation_errors` only
-for legacy snapshots, so historical incident counters do not pin a red warning
-after recovery.
+the gauge when present to show a concise Mocha-yellow
+`Reconciliation · N pending rechecks` status and removes it at zero. Genuine
+operational failures remain red warnings. Detailed N retains pending-recheck
+counts, cumulative `reconciliation_errors`, eligibility failures and reasons.
+Legacy snapshots that omit the gauge keep the cumulative red fallback, so
+historical incident counters are not silently classified as harmless.
+
+### Transient deferral vs genuine failure (MP-UI-013R1)
+
+`inconclusive_contradictory` is one persisted observation value shared by very
+different causes, so the aggregate gauge alone cannot say whether a record is
+a normal deferral. Each unresolved record therefore also carries an in-memory,
+never-persisted cause, and the additive gauge
+`current_gauges.genuine_reconciliation_failures` (telemetry
+`blocks.genuine_reconciliation_failures`) counts the genuine subset. The
+aggregate `unresolved_reconciliation_failures`, cumulative counters, scheduling
+and observation values are unchanged.
+
+| Cause | Reasons | Class | Console |
+|---|---|---|---|
+| `inconclusive_timeout` | status/header query timeouts | transient | yellow pending |
+| daemon query failure | non-timeout RPC failure (for example connection refused) | transient | yellow pending |
+| temporary daemon unsynchronization | status offline, below target height, or untrusted | transient | yellow pending |
+| chain advancement | `stale_chain_changed` (not counted in either gauge) | transient | none |
+| contradictory evidence | header identity mismatch, canonical header above chain height, header-by-height contradicting header-by-hash, alternative-header mismatch, incomplete evidence | **genuine** | red `Warning · N reconciliation failures` |
+| internal enqueue failure | the reconcile command sink refused the command | **genuine** | red `Warning · N reconciliation failures` |
+
+Records recovered from storage start `unclassified` (treated as transient)
+until their next recheck sets a concrete cause. A snapshot that carries the
+aggregate gauge but not the genuine subset (older server) is presented as
+pending rechecks, as before. Any later coherent observation clears both counts.
 
 ## Transitions, evidence and maturity rollback
 

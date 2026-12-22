@@ -144,6 +144,7 @@ struct BridgeEvent {
     std::optional<ChainTipObservation> tip;
     std::shared_ptr<const TemplateSnapshot> snapshot;
     std::string template_id;
+    std::optional<std::uint64_t> expected_reward;
     std::uint64_t validation_ns = 0;
     std::uint64_t source_generation = 0;
     std::uint64_t request_generation = 0;

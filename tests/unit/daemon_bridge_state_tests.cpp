@@ -123,6 +123,7 @@ GetBlockTemplateResult make_template(const AdmittedTemplate& admitted) {
     templ.prev_hash = admitted.snapshot->previous_hash();
     templ.prev_hash_hex = encode_hex(templ.prev_hash);
     templ.difficulty = admitted.snapshot->network_difficulty();
+    templ.expected_reward = 100'000'000ULL;
     templ.validation_ns = 1234;
     return templ;
 }
@@ -226,6 +227,8 @@ void test_normal_lifecycle_and_refresh(mp_test::Runner& test,
         MP_EQ_STRING(test, publish->template_id, "tpl-a");
         MP_CHECK(test, publish->transition == TemplateTransition::initial_publication);
         MP_CHECK(test, publish->tip.has_value());
+        MP_CHECK(test, publish->expected_reward ==
+                           std::optional<std::uint64_t>{100'000'000ULL});
     }
     auto snapshot = state.telemetry(t0 + 2);
     MP_CHECK(test, snapshot.state == DaemonSyncState::ready);
@@ -260,12 +263,15 @@ void test_normal_lifecycle_and_refresh(mp_test::Runner& test,
     const auto admitted_again = admit_fixture(fixture, "tpl-a");
     auto refresh_env = make_envelope(refresh_template_cmd);
     refresh_env.templ = make_template(admitted_again);
+    refresh_env.templ->expected_reward = 200'000'000ULL;
     state.on_result(refresh_env, t0 + 1003, events);
     const auto* refresh = find_event(events, BridgeEventKind::template_refresh);
     MP_CHECK(test, refresh != nullptr);
     if (refresh) {
         MP_CHECK(test, refresh->transition == TemplateTransition::identical_template);
         MP_CHECK(test, refresh->snapshot == admitted_again.snapshot);
+        MP_CHECK(test, refresh->expected_reward ==
+                           std::optional<std::uint64_t>{200'000'000ULL});
     }
     const auto after_refresh = state.telemetry(t0 + 1003);
     MP_EQ(test, after_refresh.template_publishes, 1u);

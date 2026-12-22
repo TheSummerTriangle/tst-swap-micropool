@@ -106,8 +106,11 @@ The renderer follows the published TST Miner Mocha 2.x conventions:
   (uptime, connected worker count, endpoint, node synchronization,
   persistence health), **Performance** (estimated effective pool graph rate,
   rolling estimate, estimated network graph rate, difficulty, estimated time to
-  find, network height), **Shares** (accepted, rejected, stale with percentage)
+  find, block reward, estimated gross XWP per day, current/average block effort,
+  network height), **Shares** (accepted, rejected, stale with percentage)
   and **Blocks** (confirmed, matured, orphaned, unknown only when non-zero).
+  Reward values are green, performance estimates blue and effort values neutral
+  (`67% · avg 98%`); effort above 100% is normal and never a fault.
   The header combines the operating mode (`MOCK`, `LIVE-ISOLATED` or `MAINNET`)
   and the current operational status.
 - Compact mode omits redundant or permanently unavailable data, engineering
@@ -138,11 +141,14 @@ The renderer follows the published TST Miner Mocha 2.x conventions:
   counts as current live counts. Interactive `]` advances and `[` returns to
   the previous page for the last selected worker or block table. The workers
   table shows eight sessions per page. Detailed mode retains hashes, canonicality, full discovery
-  timestamps, eligibility/attempts, candidate/admission/reconciliation counters
-  and explicit `live`/`archived` provenance. Detailed H/B reconciliation output
-  separates historical `Reconcile errors` from the live `Unresolved errors`
-  gauge; only a nonzero unresolved gauge raises a red warning, and legacy
-  snapshots without the gauge keep the cumulative fallback. Default path is
+  timestamps, eligibility/attempts, candidate/admission counters and explicit
+  `live`/`archived` provenance. Overview and Blocks show a nonzero live
+  retryable-reconciliation gauge as Mocha yellow `Reconciliation · N pending
+  rechecks` and remove that line at zero; genuine operational failures remain
+  red warnings. Detailed N retains reconciliation diagnostics: pending
+  rechecks, historical cumulative `Reconcile errors`, eligibility failures and
+  their reasons. Legacy snapshots without the live gauge keep the cumulative
+  red fallback. Default path is
   `$TST_MICROPOOL_PREFERENCES`, else `$XDG_CONFIG_HOME/tst-swap-micropool/preferences.json`,
   else `~/.config/tst-swap-micropool/preferences.json`. CLI flags override
   persisted values; `--preferences PATH` selects another file and
@@ -154,8 +160,8 @@ The renderer follows the published TST Miner Mocha 2.x conventions:
 |---|---|
 | `H` | Compact four-group overview: Pool, Performance, Shares and Blocks, with mode and operational status in the header. Detailed mode adds server resources, template/telemetry detail, capacity, job counters and historical recovery information. |
 | `S` | Simple share totals, acceptance and stale percentages, plus a compact worker table (worker, connected duration, estimated effective rate, accepted/rejected/stale). Compact mode includes server p95 and last processing latency. Detailed mode adds duplicate/mismatch/predecessor accounting, latency samples and verification counters. Network RTT is never shown because it is not measured. |
-| `B` | Confirmed/matured/orphaned totals and a simple paginated history table (full height, status, live confirmations, time) with one navigation footer. Detailed mode adds hashes, candidate/submission/reconciliation counters and archival provenance. |
-| `N` | Two compact sections: Node (connection/synchronization, RPC latency and significant errors) and Network (height, difficulty, estimated network graph rate, estimated time to find). Detailed mode adds template, tip, nettype, reconnects and internal counters. |
+| `B` | Confirmed/matured/orphaned totals and a simple paginated history table (full height, status, live confirmations, time) with one navigation footer. Detailed mode adds hashes, candidate/submission counters and archival provenance. |
+| `N` | Two compact sections: Node (connection/synchronization, RPC latency and significant errors) and Network (height, difficulty, estimated network graph rate, estimated time to find). Detailed mode adds template, tip, nettype, reconnects, internal counters, reconciliation diagnostics (pending rechecks, genuine reconciliation failures, cumulative reconcile errors, eligibility failures and reasons) and rewards/effort methodology (reward source, gross-vs-matured estimate basis, current/average effort, completed rounds, effort basis and round scope). |
 | `P` | Concise persistence health, stored/archived candidates and database size; genuine errors such as failed commits, corruption, saturation or mining pause remain prominent. Detailed mode adds schema, WAL, commit latency, nonce, queue and recovery metadata. |
 | `A` | Toggle accepted-share event notifications (off by default) |
 | `J` | Toggle new-job event notifications (off by default) |
@@ -223,9 +229,13 @@ the server snapshot writer, monitor parser and tests:
   connected duration, jobs, per-worker share outcomes, settled accepted work,
   estimated effective average rate over the worker's elapsed connected time,
   plus stale-reason counters.
-- `blocks`: `BlockLifecycleMetrics` cumulative/current counts plus bounded recent
+- `blocks`: `BlockLifecycleMetrics` cumulative/current counts, bounded recent
   candidate snapshots (canonical hash, height, explicit state, confirmations,
-  chain height, canonical/matured/eligibility flags, archived marker).
+  chain height, canonical/matured/eligibility flags, archived marker), and
+  additive optional MP-UI-013 mining fields: `block_reward_atomic` (authoritative
+  template `expected_reward` in 1e-12 XWP atomic units), `current_effort_ratio`
+  and `average_effort_ratio` (1.0 = 100%; null when unknown/unavailable) and
+  `completed_effort_rounds`. Missing values are `null`, never fabricated.
 - `daemon`: parsed existing bridge telemetry (state, connectivity,
   synchronization, template freshness, tip authority, heights, nettype, errors,
   RPC latency, reorgs) or `null` for fixture-only mock sources.
@@ -254,6 +264,30 @@ the estimated effective pool rate:
 `G_net = 32 * D / 15` and `T_block = 32 * D / G_pool`; invalid or missing inputs
 show `N/A`. Candidate, attempt, accepted, confirmed, matured, orphaned and
 unknown block states remain separate fields and labels.
+
+Reward and effort display fields follow the same presentation-only rule.
+`Block reward` is the current template's authoritative daemon/template
+`expected_reward` divided by 1e12 atomic units per XWP; it is never hardcoded
+and shows `N/A` when no authoritative reward is present (for example a fixture
+publication). `expected_reward` is the coinbase output total, so it **includes
+transaction fees** in the template, not only the base emission. `Est. gross/day`
+(Mocha blue, like other model estimates) is an estimated gross reward derived
+from the validated unrounded time-to-find/effective-work model
+(`86400 / T_block * reward`) and is clearly distinct from actual matured
+earnings. `Block effort` is current pool-round accepted work normalized by each
+share's job network difficulty relative to expected work, combined with the
+completed-round average. The current round is process-local since start or the
+last pool block candidate; external network blocks/difficulty changes do not
+reset it, worker reconnects do not affect it, and an admitted pool candidate
+(including one later orphaned) completes a round. Effort history is not
+reconstructed after restart: recovered prior state starts with unknown current
+effort until a new pool block boundary and average `N/A` until a round completes
+in the new process. Known limitation: a block-finding share that is answered
+stale (for example during a mining pause or after job retirement) still
+completes the round through candidate admission but its share work is not
+credited, so that one share's difficulty is missing from that round's effort;
+this is negligible against network difficulty and is never compensated.
+Detailed methodology lives in the N panel and `PERFORMANCE.md`.
 
 ## Configuration wizard
 

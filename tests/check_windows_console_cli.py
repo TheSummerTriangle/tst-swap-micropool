@@ -211,6 +211,9 @@ def main():
                       "interactive H panel failed")
                 monitor.write("Q")
                 rc_monitor = monitor.wait_exit(8)
+                # MP-TEST-001: output written just before exit may still be in
+                # flight in the reader thread; drain before asserting on it.
+                monitor.drain()
                 check(rc_monitor == 0,
                       "interactive monitor did not exit cleanly: %s" % (rc_monitor,))
                 text = monitor.text()
@@ -226,9 +229,12 @@ def main():
                  "--preferences", str(preferences_path)],
                 cwd=str(work), env=env, capture_output=True, text=True,
                 encoding="utf-8", errors="replace", timeout=10)
-            check(restored.returncode == 0
-                  and "Accepted shares  On" in restored.stdout,
-                  "saved preferences were not loaded")
+            check(restored.returncode == 0,
+                  "restored help render failed: rc=%r stderr=%r"
+                  % (restored.returncode, restored.stderr[:400]))
+            check("Accepted shares  On" in restored.stdout,
+                  "saved preferences were not loaded: stdout=%r"
+                  % (restored.stdout[:800],))
 
             client = socket.create_connection(("127.0.0.1", port), timeout=3)
             client.sendall(

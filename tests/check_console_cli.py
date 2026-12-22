@@ -214,6 +214,22 @@ with tempfile.TemporaryDirectory(prefix="mp009-console-") as temp:
                     except OSError:
                         break
             rc_monitor = monitor.wait(timeout=3)
+            # MP-TEST-001: the loop above stops as soon as the monitor exits and
+            # can leave the final message (for example "Monitor closed; pool
+            # continues") unread in the PTY. Drain what the child wrote before
+            # exiting; bounded, and ends on EIO once the slave side is closed.
+            drain_deadline = time.time() + 2
+            while time.time() < drain_deadline:
+                ready, _, _ = select.select([master], [], [], 0.1)
+                if not ready:
+                    break
+                try:
+                    chunk = os.read(master, 4096)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                output += chunk
         finally:
             if monitor.poll() is None:
                 monitor.kill()

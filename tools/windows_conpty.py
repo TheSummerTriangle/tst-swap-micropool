@@ -266,6 +266,27 @@ class ConPtyProcess:
             return None
         return self.exit_code()
 
+    def drain(self, timeout=2.0, quiet=0.25):
+        """Wait (bounded) for output written before exit to reach the buffer.
+
+        ConPTY has no EOF while the pseudoconsole is open, so the reader
+        thread can still be delivering the final bytes after the process has
+        exited. Returns once the buffer has been unchanged for `quiet` seconds
+        or `timeout` elapses.
+        """
+        deadline = time.time() + timeout
+        last = len(self.output())
+        stable_since = time.time()
+        while time.time() < deadline:
+            time.sleep(0.02)
+            size = len(self.output())
+            if size != last:
+                last = size
+                stable_since = time.time()
+            elif time.time() - stable_since >= quiet:
+                break
+        return self.output()
+
     def terminate(self):
         if self._process is not None and self.exit_code() is None:
             kernel32.TerminateProcess(self._process, 1)

@@ -1848,6 +1848,118 @@ void test_timestamp_only_refresh(mp_test::Runner& test, const FixtureData& fixtu
     }
 }
 
+
+void test_zero_target_synchronization_semantics(mp_test::Runner& test,
+                                                const FixtureData& fixture) {
+    const auto admitted = admit_fixture(fixture, "tpl-zero-target");
+    auto config = test_config();
+    config.expected_nettype = "mainnet";
+    config.mainnet_opt_in = true;
+    config.port = 19950;
+    constexpr std::uint64_t t0 = 140'000;
+
+    auto observed_status = [&]() {
+        // Exact observed v3.4.1 condition: daemon reports synchronized with an
+        // advancing chain, one connected peer, offline=false, and
+        // target_height=0 (upstream leaves the sync target at 0 when a peer
+        // reports the same top height on handshake).
+        auto info = make_info(admitted.fixture.height,
+                              admitted.fixture.prev_hash_hex);
+        info.target_height = 0;
+        info.offline = false;
+        info.outgoing_connections_count = 1;
+        info.incoming_connections_count = 0;
+        info.nettype = "mainnet";
+        info.mainnet = true;
+        info.testnet = false;
+        info.stagenet = false;
+        return info;
+    };
+
+    {
+        DaemonBridgeState state(config, 7000);
+        std::vector<BridgeEvent> events;
+        auto cmd = require_command(state, t0, RpcOperation::get_info, events);
+        auto env = make_envelope(cmd);
+        env.info = observed_status();
+        state.on_result(env, t0 + 1, events);
+        MP_CHECK(test, state.telemetry(t0 + 1).status_trusted);
+        MP_CHECK(test, state.telemetry(t0 + 1).synchronized);
+        MP_CHECK(test, state.telemetry(t0 + 1).tip_authorized);
+        MP_EQ(test, state.telemetry(t0 + 1).unsynchronized_observations, 0u);
+        MP_CHECK(test, find_event(events, BridgeEventKind::tip_changed) != nullptr);
+        auto template_cmd =
+            require_command(state, t0 + 1, RpcOperation::get_block_template, events);
+        auto template_env = make_envelope(template_cmd);
+        template_env.templ = make_template(admitted);
+        state.on_result(template_env, t0 + 2, events);
+        MP_CHECK(test, state.telemetry(t0 + 2).template_available);
+        MP_CHECK(test, state.telemetry(t0 + 2).tip_authorized);
+        MP_CHECK(test, sync_state_of(state) == DaemonSyncState::ready);
+        // Zero target never bypasses the status lease: authority expires.
+        MP_CHECK(test, !state.telemetry(t0 + 1 + config.status_stale_ms).tip_authorized);
+    }
+
+    // Negative controls: zero target without proof is never blindly accepted.
+    auto expect_rejected = [&](const GetInfoResult& info,
+                               DaemonSyncState expected_state,
+                               bool increments_unsynchronized = true) {
+        DaemonBridgeState state(config, 7100);
+        std::vector<BridgeEvent> events;
+        auto cmd = require_command(state, t0, RpcOperation::get_info, events);
+        auto env = make_envelope(cmd);
+        env.info = info;
+        state.on_result(env, t0 + 1, events);
+        const auto telemetry = state.telemetry(t0 + 1);
+        MP_CHECK(test, telemetry.state == expected_state);
+        MP_CHECK(test, !telemetry.synchronized);
+        MP_CHECK(test, !telemetry.tip_authorized);
+        if (increments_unsynchronized)
+            MP_CHECK(test, telemetry.unsynchronized_observations >= 1u);
+        MP_CHECK(test, !state.next_command(t0 + 1, events).has_value());
+    };
+    {
+        // Unknown/isolated peerless node: target absent and no connected peer.
+        auto info = observed_status();
+        info.outgoing_connections_count = 0;
+        info.incoming_connections_count = 0;
+        expect_rejected(info, DaemonSyncState::unsynchronized);
+    }
+    {
+        // Offline node must fail closed even if a stale peer count is shown.
+        auto info = observed_status();
+        info.offline = true;
+        expect_rejected(info, DaemonSyncState::unavailable, false);
+    }
+    {
+        // A zero target with no coherent chain tip is not proof of sync.
+        auto info = observed_status();
+        info.top_block_hash = Hash32{};
+        info.top_block_hash_hex = std::string(64, '0');
+        expect_rejected(info, DaemonSyncState::unsynchronized);
+    }
+    {
+        // Positive target still fails when the node is behind.
+        auto info = observed_status();
+        info.target_height = info.height + 5;
+        expect_rejected(info, DaemonSyncState::unsynchronized);
+    }
+    {
+        // Incoming-only peer evidence is also a live network connection.
+        DaemonBridgeState state(config, 7200);
+        std::vector<BridgeEvent> events;
+        auto cmd = require_command(state, t0, RpcOperation::get_info, events);
+        auto env = make_envelope(cmd);
+        auto info = observed_status();
+        info.outgoing_connections_count = 0;
+        info.incoming_connections_count = 1;
+        env.info = info;
+        state.on_result(env, t0 + 1, events);
+        MP_CHECK(test, state.telemetry(t0 + 1).synchronized);
+        MP_CHECK(test, state.telemetry(t0 + 1).tip_authorized);
+    }
+}
+
 int main(int argc, char** argv) {
     mp_test::Runner test("mp-daemon-bridge-state-tests");
     try {
@@ -1870,6 +1982,7 @@ int main(int argc, char** argv) {
         test_live_isolated_single_node(test, fixture22);
         test_live_isolated_last_error(test);
         test_timestamp_only_refresh(test, fixture22);
+        test_zero_target_synchronization_semantics(test, fixture22);
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
         return 1;

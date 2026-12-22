@@ -405,8 +405,11 @@ inline std::string get_info_result_json(std::uint64_t height,
                                         std::uint64_t difficulty_high = 0,
                                         bool offline = false,
                                         std::uint64_t target_height = 0,
-                                        std::string_view nettype = "mainnet") {
-    if (target_height == 0) target_height = height;
+                                        std::string_view nettype = "mainnet",
+                                        std::uint64_t outgoing_connections = 4,
+                                        std::uint64_t incoming_connections = 0,
+                                        bool literal_zero_target = false) {
+    if (target_height == 0 && !literal_zero_target) target_height = height;
     const std::string wide = wide_hex(difficulty_low, difficulty_high);
     return "{\"status\":\"OK\",\"untrusted\":false,\"credits\":0,\"top_hash\":\"\","
            "\"height\":" + std::to_string(height) +
@@ -415,8 +418,11 @@ inline std::string get_info_result_json(std::uint64_t height,
            ",\"wide_difficulty\":\"" + wide + "\",\"difficulty_top64\":" +
            std::to_string(difficulty_high) +
            ",\"target\":120,\"tx_count\":0,\"tx_pool_size\":0,\"alt_blocks_count\":0,"
-           "\"outgoing_connections_count\":4,\"incoming_connections_count\":0,"
-           "\"rpc_connections_count\":1,\"white_peerlist_size\":0,"
+           "\"outgoing_connections_count\":" +
+           std::to_string(outgoing_connections) +
+           ",\"incoming_connections_count\":" +
+           std::to_string(incoming_connections) +
+           ",\"rpc_connections_count\":1,\"white_peerlist_size\":0,"
            "\"grey_peerlist_size\":0,\"mainnet\":" +
            std::string(nettype == "mainnet" ? "true" : "false") +
            ",\"testnet\":false,\"stagenet\":false,\"nettype\":\"" +
@@ -814,6 +820,17 @@ public:
         chain_.mutable_status().nettype = std::move(nettype);
     }
 
+    void set_connected_peers(std::uint64_t outgoing, std::uint64_t incoming) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        chain_.mutable_status().outgoing_connections_count = outgoing;
+        chain_.mutable_status().incoming_connections_count = incoming;
+    }
+
+    void set_target_height_exact(std::uint64_t target_height) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        chain_.set_target_height(target_height);
+    }
+
     void set_allow_json_rpc_submit(bool allow) {
         std::lock_guard<std::mutex> lock(mutex_);
         allow_json_rpc_submit_ = allow;
@@ -956,7 +973,9 @@ public:
                 std::span<const std::uint8_t>(st.top_hash.data(), st.top_hash.size()));
             const std::string result = get_info_result_json(
                 st.chain_height, top_hex, low, high, st.offline,
-                st.target_height, st.nettype);
+                st.target_height, st.nettype,
+                st.outgoing_connections_count, st.incoming_connections_count,
+                true);
             return json_spec(jsonrpc_result(quoted_id, result));
         }
         if (request.method == "getblocktemplate") {

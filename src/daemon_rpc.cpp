@@ -744,6 +744,20 @@ std::string build_submit_block_request(std::string_view id,
            ",\"method\":\"submitblock\",\"params\":[" + quote_json(block_hex) + "]}";
 }
 
+bool daemon_status_synchronized(const GetInfoResult& info,
+                                bool isolated_single_node) noexcept {
+    if (info.untrusted || info.height == 0) return false;
+    if (info.offline && !isolated_single_node) return false;
+    if (info.target_height != 0)
+        return info.height >= info.target_height;
+    if (isolated_single_node) return true;
+    // target_height == 0 is legitimate on a synced daemon only when a peer
+    // connection exists and the status describes a real chain tip.
+    if (info.top_block_hash == Hash32{}) return false;
+    return info.outgoing_connections_count != 0 ||
+           info.incoming_connections_count != 0;
+}
+
 RpcParseOutcome parse_get_info_response(std::string_view body,
                                         std::string_view expected_id,
                                         const DaemonRpcLimits& limits,
@@ -807,14 +821,19 @@ RpcParseOutcome parse_get_info_response(std::string_view body,
     if (untrusted) return failure(RpcError::untrusted_response, "get_info untrusted response");
     std::uint64_t ignored_u64 = 0;
     for (const char* name : {"credits", "target", "tx_count", "tx_pool_size",
-                             "alt_blocks_count", "outgoing_connections_count",
-                             "incoming_connections_count", "rpc_connections_count",
+                             "alt_blocks_count", "rpc_connections_count",
                              "white_peerlist_size", "grey_peerlist_size",
                              "block_size_limit", "block_size_median", "start_time",
                              "free_space", "height_without_bootstrap", "database_size"}) {
         auto parsed = read_u64_field(result_value, name, ignored_u64);
         if (!parsed) return parsed;
     }
+    auto outgoing = read_u64_field(result_value, "outgoing_connections_count",
+                                   result.outgoing_connections_count);
+    if (!outgoing) return outgoing;
+    auto incoming = read_u64_field(result_value, "incoming_connections_count",
+                                   result.incoming_connections_count);
+    if (!incoming) return incoming;
     for (const char* name : {"block_weight_limit", "block_weight_median"}) {
         auto parsed = read_u64_field(result_value, name, ignored_u64, false);
         if (!parsed) return parsed;

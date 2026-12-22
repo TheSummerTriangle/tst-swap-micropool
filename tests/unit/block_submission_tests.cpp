@@ -2409,6 +2409,207 @@ void test_submitblock_contract_helpers(mp_test::Runner& test) {
 
 } // namespace
 
+
+void test_reconciliation_shared_prerequisite_gating_and_log_dedup(
+    mp_test::Runner& test, const FixtureData& fixture22,
+    const FixtureData& fixture23) {
+    SubmitSetup setup(fixture22);
+    // Align the shared allocator with fixture23's retained nonce8 value.
+    for (int i = 0; i < 2; ++i) {
+        auto dummy = setup.registry->open_session(
+            "mp-rel-003-dummy-" + std::to_string(i));
+        MP_CHECK(test, dummy.status == SessionOpenStatus::opened);
+        IssueJobRequest di;
+        di.session = dummy.session;
+        di.template_ref = setup.snapshot;
+        di.share_difficulty = fixture22.difficulty;
+        auto dj = setup.registry->issue(di);
+        MP_CHECK(test, dj.status == IssueStatus::issued && bool(dj.job));
+    }
+    auto second = make_second_fixture_candidate(
+        *setup.registry, fixture23, "tpl-mp-rel-003-23", "mp-rel-003-worker.2");
+
+    ControllerRig rig;
+    BlockLifecycleLimits limits;
+    limits.reconciliation_interval_ms = 30;
+    rig.init(*setup.registry, true, limits);
+
+    std::uint64_t now = 2000;
+    MP_CHECK(test, rig.controller->admit_candidate(
+        *setup.receipt, setup.built, setup.chain, now,
+        std::optional<Hash32>{setup.expected_hash}).status ==
+        CandidateLedgerStatus::admitted);
+    pump_once(rig, now, setup.chain);
+    MP_CHECK(test, rig.commands.size() == 1u &&
+                       rig.commands.front().kind == SubmissionRpcKind::submit_block);
+    rig.controller->on_result(accepted_result(rig.commands.front()), now + 1);
+    now += 2;
+
+    // Confirm the first candidate so only the second is eligible to submit.
+    FreshChainState chain_first = setup.chain;
+    chain_first.tip_height = fixture23_height(fixture22) + 1;
+    chain_first.top_hash = setup.expected_hash;
+    complete_reconciliation_to_canonical(
+        rig, now, chain_first, setup.height, setup.expected_hash,
+        fixture23_height(fixture22) + 1, setup.expected_hash, false);
+
+    FreshChainState chain_second = second.chain;
+    MP_CHECK(test, rig.controller->admit_candidate(
+        *second.receipt, second.built, chain_second, now,
+        std::optional<Hash32>{second.expected}).status ==
+        CandidateLedgerStatus::admitted);
+    pump_once(rig, now, chain_second);
+    MP_CHECK(test, rig.commands.size() == 1u &&
+                       rig.commands.front().kind == SubmissionRpcKind::submit_block);
+    rig.controller->on_result(accepted_result(rig.commands.front()), now + 1);
+    now += 2;
+    MP_EQ(test, rig.controller->metrics().cumulative.submission_attempts, 2u);
+
+    FreshChainState chain;
+    chain.tip_known = true;
+    chain.tip_authorized = true;
+    chain.synchronized = true;
+    chain.tip_height = fixture23_height(fixture23) + 2;
+    chain.top_hash.fill(0x5c);
+    chain.next_difficulty = fixture22.difficulty;
+    chain.observed_ms = now;
+    chain.has_tip_deadline = true;
+    chain.tip_deadline_ms = 1000000;
+    chain.authority_generation = 3;
+    chain.daemon_generation = 3;
+
+    // Shared daemon-authority prerequisite failure: one global retry gate
+    // bounds reconciliation to one query per bounded interval instead of one
+    // per pending record, and repeated diagnostics collapse to one episode.
+    now = 3000;
+    const auto baseline_metrics = rig.controller->metrics();
+    const std::uint64_t baseline_queries =
+        baseline_metrics.cumulative.reconciliation_queries;
+    const std::uint64_t baseline_errors =
+        baseline_metrics.cumulative.reconciliation_errors;
+    pump_once(rig, now, chain);
+    MP_CHECK(test, rig.commands.size() == 1u &&
+                       rig.commands.front().kind == SubmissionRpcKind::get_info);
+    rig.controller->on_result(
+        failed_status_result(rig.commands.front(), RpcError::connect_refused), now);
+    const std::uint64_t first_error_count =
+        rig.controller->metrics().cumulative.reconciliation_errors;
+    const std::uint64_t first_query_count =
+        rig.controller->metrics().cumulative.reconciliation_queries;
+    MP_EQ(test, first_error_count - baseline_errors, 1u);
+    MP_EQ(test, first_query_count - baseline_queries, 1u);
+    MP_EQ(test, rig.count_logs("reconciliation_inconclusive"), 1u);
+    MP_EQ(test, rig.controller->metrics().current.total_candidates, 2u);
+    MP_EQ(test, rig.controller->metrics().current.pending_reconciliation, 2u);
+
+    // Before the bounded retry deadline no per-record query is scheduled.
+    for (std::uint64_t t = 3001; t < 3030; ++t) {
+        pump_once(rig, t, chain);
+        MP_CHECK(test, rig.commands.empty());
+    }
+    MP_EQ(test, rig.controller->metrics().cumulative.reconciliation_queries,
+          baseline_queries + 1u);
+
+    // At the retry deadline exactly one shared query resumes; the same failure
+    // does not emit another diagnostic or amplify across both records.
+    now = 3030;
+    std::uint64_t evaluation_count = 1;
+    for (int i = 0; i < 20; ++i) {
+        pump_once(rig, now, chain);
+        if (!rig.commands.empty()) {
+            MP_EQ(test, rig.commands.size(), 1u);
+            MP_CHECK(test, rig.commands.front().kind ==
+                               SubmissionRpcKind::get_info);
+            rig.controller->on_result(
+                failed_status_result(rig.commands.front(),
+                                     RpcError::connect_refused),
+                now);
+            ++evaluation_count;
+        }
+        now += 30;
+    }
+    const auto gated = rig.controller->metrics();
+    MP_EQ(test, gated.cumulative.reconciliation_queries - baseline_queries,
+          evaluation_count);
+    MP_EQ(test, gated.cumulative.reconciliation_errors - baseline_errors,
+          evaluation_count);
+    MP_EQ(test, rig.count_logs("reconciliation_inconclusive"), 1u);
+    MP_EQ(test, gated.current.total_candidates, 2u);
+    MP_EQ(test, gated.current.pending_reconciliation, 2u);
+    MP_EQ(test, gated.cumulative.submission_attempts, 2u);
+
+    // Authority returns: pending records resume promptly and complete without
+    // resubmission; a later failure starts a new diagnostic episode.
+    auto complete_next = [&]() {
+        pump_once(rig, now, chain);
+        MP_CHECK(test, rig.commands.size() == 1u &&
+                           rig.commands.front().kind ==
+                               SubmissionRpcKind::get_info);
+        auto cmd = rig.commands.front();
+        std::uint64_t candidate_height =
+            cmd.candidate_hash == setup.expected_hash ? setup.height
+                                                      : second.chain.tip_height;
+        rig.controller->on_result(
+            info_result(cmd, chain.tip_height, chain.top_hash), now);
+        ++now;
+        pump_once(rig, now, chain);
+        MP_CHECK(test, rig.commands.size() == 1u &&
+                           rig.commands.front().kind ==
+                               SubmissionRpcKind::get_block_header_by_hash);
+        cmd = rig.commands.front();
+        const std::uint64_t depth = chain.tip_height > candidate_height
+                                        ? chain.tip_height - candidate_height - 1
+                                        : 0;
+        rig.controller->on_result(
+            header_result(cmd, candidate_height, cmd.candidate_hash,
+                          Hash32{}, depth, false),
+            now);
+        ++now;
+        pump_once(rig, now, chain);
+        MP_CHECK(test, rig.commands.size() == 1u &&
+                           rig.commands.front().kind ==
+                               SubmissionRpcKind::get_block_header_by_height);
+        cmd = rig.commands.front();
+        rig.controller->on_result(
+            header_result(cmd, candidate_height, cmd.candidate_hash,
+                          Hash32{}, depth, false),
+            now);
+        ++now;
+        pump_once(rig, now, chain);
+        MP_CHECK(test, rig.commands.size() == 1u &&
+                           rig.commands.front().kind ==
+                               SubmissionRpcKind::get_info);
+        cmd = rig.commands.front();
+        rig.controller->on_result(
+            info_result(cmd, chain.tip_height, chain.top_hash), now);
+        ++now;
+    };
+    complete_next();
+    complete_next();
+    const auto recovered = rig.controller->metrics();
+    MP_EQ(test, recovered.current.unresolved_reconciliation_failures, 0u);
+    MP_EQ(test, recovered.current.total_candidates, 2u);
+    MP_EQ(test, recovered.cumulative.submission_attempts, 2u);
+    MP_EQ(test, recovered.cumulative.confirmed_blocks, 2u);
+    auto snaps = rig.controller->snapshots();
+    MP_EQ(test, snaps.size(), 2u);
+    for (const auto& snap : snaps) {
+        MP_CHECK(test, snap.canonical);
+        MP_CHECK(test, snap.state == BlockState::confirmed);
+        MP_CHECK(test, snap.last_observation == ReconciliationObservation::canonical);
+    }
+
+    now += 31;
+    pump_once(rig, now, chain);
+    MP_CHECK(test, rig.commands.size() == 1u &&
+                       rig.commands.front().kind == SubmissionRpcKind::get_info);
+    rig.controller->on_result(
+        failed_status_result(rig.commands.front(), RpcError::connect_refused),
+        now);
+    MP_EQ(test, rig.count_logs("reconciliation_inconclusive"), 2u);
+    MP_EQ(test, rig.controller->metrics().cumulative.submission_attempts, 2u);
+}
+
 int main(int argc, char** argv) {
     mp_test::Runner test("mp-block-submission-tests");
     try {
@@ -2435,6 +2636,8 @@ int main(int argc, char** argv) {
         test_pressure_retention_archives_terminal_before_hold(test, fixture);
         test_async_retention_headroom_and_backpressure(test, fixture);
         test_candidate_capacity_and_cross_template_mismatch(test, fixture, fixture23);
+        test_reconciliation_shared_prerequisite_gating_and_log_dedup(
+            test, fixture, fixture23);
         test_mock_chain_transitions(test, fixture);
         test_submitblock_contract_helpers(test);
     } catch (const std::exception& error) {

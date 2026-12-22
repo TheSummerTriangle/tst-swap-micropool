@@ -20,8 +20,9 @@ canonical-chain reconciliation (open gate).
   `template.height == status.height`,
   `template.prev_hash == status.top_block_hash`, and
   `template.network_difficulty == status.difficulty`, with status not
-  offline/untrusted, `height >= target_height`, `target_height > 0`, and
-  `getblocktemplate.result.status == "OK"`.
+  offline/untrusted, positive height, `height >= target_height` when the target
+  is positive (or the documented connected-peer / explicit single-node evidence
+  when `target_height == 0`), and `getblocktemplate.result.status == "OK"`.
 - Template identity is content-derived: `swapd-` + Keccak-256 over exact
   height, previous hash, network difficulty and both daemon blobs. Request IDs
   are correlation only and never chain/template identity.

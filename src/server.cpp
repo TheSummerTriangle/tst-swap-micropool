@@ -1055,6 +1055,8 @@ struct Server::Impl {
             if (config_.live_submit_blocks) {
                 submission_config.live_isolated = true;
                 submission_config.mainnet_opt_in = config_.mainnet;
+                submission_config.isolated_single_node =
+                    config_.daemon_single_node;
                 submission_config.host = config_.daemon_rpc_host;
                 submission_config.port = config_.daemon_rpc_port;
                 submission_config.expected_nettype =
@@ -1274,7 +1276,8 @@ struct Server::Impl {
             config_.live_submit_blocks,
             config_.live_submit_blocks ? config_.daemon_expected_nettype
                                        : std::string{},
-            wall_unix_ms);
+            wall_unix_ms,
+            config_.daemon_single_node);
         block_controller_->set_template_retention_observer(template_observer);
 
         if (persistence) {

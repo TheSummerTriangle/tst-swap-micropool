@@ -849,3 +849,35 @@ Windows 11 x64, NVIDIA GeForce RTX 3080 12 GB, driver 621.01.
   miner binaries or close MP-011, restart/reorg/failure drills, physical
   power-loss or the operator production gate.
 
+## MP-REL-003 update (mainnet synchronization hotfix)
+
+The published Revision 3 startup failure (healthy Swap v3.4.1 daemon reporting
+`target_height:0`, no mining work) was corrected in
+`3eb0f996c886c2d9019a292e463e8d79d47ccd01`. Upstream v3.4.1 initializes and can
+leave `target_height` at 0 on a synchronized node; MicroPool now requires a
+positive target to be reached and accepts a zero target only with
+`offline=false`, positive height, nonzero top hash and connected-peer evidence
+(or the explicit isolated testnet/fakechain single-node opt-in). The same
+predicate is used by the bridge, live submission preflight and reconciliation.
+Shared prerequisite reconciliation failures are globally retry-gated with a
+bounded interval and deduplicated diagnostic episodes, preserving pending
+records and persistence.
+
+- Offline verification (Linux x86_64, GCC 15.2.0): Debug full suite `70/70`,
+  Release full suite `70/70`, ASan+UBSan affected tests `9/9`; read-only
+  temporary mainnet server against the running local v3.4.1 daemon reached
+  synchronized/ready and published a template with zero errors.
+- Packages from the same corrected revision: Linux archive SHA-256
+  `153136f4610e04bc4a4906c6586b8a54c7a9819afe1ff43be3130cd7d81c4fcb`, Windows
+  archive `d3011f88374191869383b1e0af0f046182bf77d6fa1f5c6f47b978bfc3b3efb0`,
+  corresponding source `4bf3d8d57d87ce3bec035377dc78d9b9473308b0d059501c2f5af69bedf2aa54`;
+  Linux smoke `2,816` checks and native Windows smoke `2,875` checks passed;
+  feature inclusion and corresponding-source verification passed.
+- Deployed on Polaris preserving configuration and database; daemon state
+  `ready`, synchronized `true`, template available, zero nettype mismatches and
+  zero unresolved reconciliation failures after recovery. Productive mining and
+  new block submission after an Atlas miner reconnect were not observed at
+  handoff (no miner process/connection present; no GPU workload initiated).
+- This is a synchronization/reliability hotfix observation, not a new
+  endurance, Windows full-qualification or production-readiness qualification.
+  All previously open gates remain open as recorded in `docs/RELEASE-GATES.md`.

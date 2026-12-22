@@ -1,23 +1,43 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# TST Swap MicroPool 0.1.0 Early Access release notes — Revision 3
+# TST Swap MicroPool 0.1.0 Early Access release notes — Revision 4
 
 TST Swap MicroPool is a self-hosted, native, lightweight personal solo-mining
-pool for Swap (XWP), designed to pair with TST Swap Miner. **Revision 3**
-(`v0.1.0-early-access-r3`) packages the reliability, console and documentation
-corrections since the first Early Access release. It remains an unsigned
-preview: not production-ready, not release-signed and accompanied by the open
-qualification gates recorded in [RELEASE-GATES.md](RELEASE-GATES.md).
+pool for Swap (XWP), designed to pair with TST Swap Miner. **Revision 4**
+(`v0.1.0-early-access-r4`) is the mainnet synchronization startup hotfix on top
+of Revision 3. It remains an unsigned preview: not production-ready, not
+release-signed and accompanied by the open qualification gates recorded in
+[RELEASE-GATES.md](RELEASE-GATES.md).
 
 Mainnet mining needs your own synchronized Swap node; see [Set up your Swap node](NODE-SETUP.md).
 
 ## Downloads
 
 Packages, `SHA256SUMS`, the provenance ZIP and the corresponding source are on the
-[release page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access-r3).
+[release page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access-r4).
 The provenance ZIP contains the build receipt, source manifest, verification reports and qualification disclosures.
 Both platform packages are built from the same verified source revision. Each
 package contains its own `manifest.json`, `SHA256SUMS`, operator documentation,
 licenses and retained mock fixtures.
+
+## What changed in Revision 4 (MP-REL-003)
+
+- **Synchronization startup hotfix.** Official Swap v3.4.1 leaves
+  `target_height` at `0` on a fully synchronized node when a peer reports the
+  same top height (for example after restart). MicroPool now accepts a positive
+  target only when `height >= target_height`, and a zero target only with
+  `offline=false`, positive height, a nonzero top hash and at least one
+  connected peer (or the explicit isolated testnet/fakechain single-node
+  opt-in). Peerless, offline, untrusted, stale and behind nodes still fail
+  closed. The same predicate is used by the bridge, live submission preflight
+  and chain reconciliation.
+- **Reconciliation retry amplification fix.** A shared daemon-authority
+  prerequisite failure now gates reconciliation globally with a bounded retry
+  interval instead of retrying every pending record, preserves pending records
+  and persistence, resumes promptly when authority returns, and emits one
+  deduplicated `reconciliation_inconclusive` diagnostic per failure episode.
+- **Regression coverage.** Deterministic tests reproduce the observed mainnet
+  startup shape, zero-target negative controls, bounded reconciliation
+  query/log counts, successful recovery and live loopback daemon verification.
 
 ## What changed in Revision 3
 

@@ -965,6 +965,21 @@ void test_unresolved_reconciliation_telemetry_clears_after_recovery(
             tst::micropool::console::render_summary(*failed, options);
         MP_CHECK(test, rendered.find("Reconciliation") != std::string::npos);
         MP_CHECK(test, rendered.find("pending rechecks") != std::string::npos);
+        // Shared-prerequisite failure is rate-limited and diagnostics are
+        // deduplicated per failure episode, not per pending record/recheck.
+        const auto errors_at_failure = failed->blocks.reconciliation_errors;
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        const auto during_outage = wait_snapshot(
+            [&](const PoolTelemetrySnapshot& s) {
+                return s.blocks.reconciliation_errors >= errors_at_failure;
+            },
+            1000);
+        MP_CHECK(test, during_outage.has_value());
+        if (during_outage)
+            MP_CHECK(test, during_outage->blocks.reconciliation_errors <=
+                               errors_at_failure + 20u);
+        MP_EQ(test, harness.count_log(
+                        "\"event\":\"reconciliation_inconclusive\""), 1u);
     }
 
     auto restored_rpc = std::make_unique<MockSwapRpcServer>(

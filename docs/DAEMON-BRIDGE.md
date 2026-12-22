@@ -163,10 +163,15 @@ or included in telemetry. Template IDs are content-derived `swapd-<keccak256>`.
 - `unavailable`: daemon reachable but cannot provide trustworthy work (offline,
   untrusted/error/malformed status, template missing/invalid, or chain
   verification failed).
-- `unsynchronized`: trusted status reports `height < target_height` or
-  `target_height == 0`; `synchronizing` when height progresses toward target.
-  Current work is invalidated immediately; templates are not requested while
-  unsynchronized.
+- `unsynchronized`: trusted status reports `height < target_height`, or
+  `target_height == 0` without proof of a synchronized node (offline, zero top
+  hash, or no connected peer); `synchronizing` when height progresses toward
+  target. `target_height == 0` is accepted when the daemon is online, reports a
+  positive height and nonzero top hash, and has at least one connected peer
+  (official v3.4.1 leaves the sync target at 0 when a peer reports the same top
+  height), or for an explicitly opted-in isolated single-node testnet/fakechain
+  daemon. Current work is invalidated immediately; templates are not requested
+  while unsynchronized.
 - `ready`: fresh trusted synced status + fresh authoritative template matching
   status height/parent/difficulty.
 - `degraded`: previously ready work retained under brief RPC failure/staleness
@@ -175,7 +180,9 @@ or included in telemetry. Template IDs are content-derived `swapd-<keccak256>`.
 
 Status/readiness is never inferred from HTTP/JSON success alone: the bridge
 checks status fields, difficulty consistency, offline/untrusted/height-vs-target
-indicators, template-status consistency and `getblocktemplate` OK vs BUSY/error.
+indicators, connected-peer evidence for zero-target status, template-status
+consistency and `getblocktemplate` OK vs BUSY/error. Zero-target acceptance does
+not bypass status freshness or the tip-authority lease.
 
 ## Polling, deadlines, freshness and recovery policies
 

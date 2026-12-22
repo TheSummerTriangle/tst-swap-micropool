@@ -20,6 +20,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -87,6 +88,9 @@ struct MockSubmissionConfig {
     std::string expected_nettype;
     // MP-010A explicit mainnet opt-in. False keeps mainnet refused.
     bool mainnet_opt_in = false;
+    // Isolated peerless testnet/fakechain single-node opt-in
+    // (--daemon-single-node); never valid for mainnet.
+    bool isolated_single_node = false;
 
     std::uint64_t request_timeout_ms = 1000;
     std::uint64_t connect_timeout_ms = 500;
@@ -605,7 +609,8 @@ public:
                               std::function<std::uint64_t()> owner_clock = {},
                               bool live_isolated_submission = false,
                               std::string expected_nettype = {},
-                              std::function<std::uint64_t()> owner_wall_clock = {});
+                              std::function<std::uint64_t()> owner_wall_clock = {},
+                              bool isolated_single_node = false);
     ~BlockSubmissionController();
     BlockSubmissionController(const BlockSubmissionController&) = delete;
     BlockSubmissionController& operator=(const BlockSubmissionController&) = delete;
@@ -858,6 +863,11 @@ private:
     bool attempt_already_finalized(const ManagedCandidate& record,
                                    const SubmissionRpcResult& result) const;
     void note_chain_stale(const SubmissionRpcResult& result, std::uint64_t now_ms);
+    bool reconciliation_prerequisite_available(std::uint64_t now_ms) const noexcept;
+    void note_reconciliation_diagnostic(const Hash32& candidate_hash,
+                                        const char* reason,
+                                        bool shared_prerequisite);
+    void clear_reconciliation_diagnostics();
 
     const JobRegistry* registry_;
     CandidateAdmissionGate gate_;
@@ -868,6 +878,7 @@ private:
     std::string selected_fixture_hash_hex_;
     const ApprovedMockFixture* selected_fixture_ = nullptr;
     bool live_isolated_submission_ = false;
+    bool isolated_single_node_ = false;
     std::string expected_nettype_;
     std::uint64_t controller_lifetime_ = 0;
     std::uint64_t transport_lifetime_id_ = 0;
@@ -899,6 +910,8 @@ private:
     std::map<std::uint64_t, std::uint64_t> attempt_generation_index_;
     std::optional<PendingCommand> pending_;
     ReconcilePlan reconcile_;
+    std::uint64_t reconciliation_prerequisite_retry_after_ms_ = 0;
+    std::set<std::string> reconciliation_diagnostic_keys_;
     std::uint64_t last_scheduled_kind_ = 0;
     bool storage_saturated_ = false;
     bool mining_paused_ = false;

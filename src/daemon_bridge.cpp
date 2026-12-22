@@ -397,10 +397,9 @@ DaemonBridgeState::work_deadline() const noexcept {
 
 bool DaemonBridgeState::state_is_synchronized() const noexcept {
     if (!status_trusted_ || !has_status_) return false;
-    if (config_.isolated_single_node)
-        return status_.height >= status_.target_height;
-    return !status_.offline && status_.target_height > 0 &&
-           status_.height >= status_.target_height;
+    const bool single_node = config_.isolated_single_node &&
+                             config_.expected_nettype != "mainnet";
+    return daemon_status_synchronized(status_, single_node);
 }
 
 bool DaemonBridgeState::template_matches_status() const noexcept {
@@ -631,12 +630,12 @@ void DaemonBridgeState::handle_status_success(
         retry_not_before_ms_ = next_status_due_ms_;
         return;
     }
-    const bool single_node = config_.isolated_single_node;
+    const bool single_node = config_.isolated_single_node &&
+                             config_.expected_nettype != "mainnet";
     const bool offline = info.offline && !single_node;
-    const bool target_unknown = info.target_height == 0 && !single_node;
-    const bool behind = !offline && !target_unknown &&
+    const bool behind = info.target_height != 0 &&
                         info.height < info.target_height;
-    if (offline || target_unknown || behind) {
+    if (!daemon_status_synchronized(info, single_node)) {
         if (offline) {
             state_ = DaemonSyncState::unavailable;
         } else if (behind) {

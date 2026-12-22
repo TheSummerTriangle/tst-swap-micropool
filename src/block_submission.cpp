@@ -108,11 +108,6 @@ bool network_identity_consistent(const GetInfoResult& info,
            (expected.empty() || info.nettype == expected);
 }
 
-bool mainnet_status_synchronized(const GetInfoResult& info) noexcept {
-    return !info.offline && info.target_height != 0 &&
-           info.height != 0 && info.height >= info.target_height;
-}
-
 std::string json_quote(std::string_view text) {
     static constexpr char digits[] = "0123456789abcdef";
     std::string out;
@@ -394,6 +389,8 @@ MockSubmissionConfigValidation validate_live_submission_config(
     if (config.expected_nettype == "mainnet") {
         if (!config.mainnet_opt_in)
             return fail("live submission mainnet requires explicit mainnet opt-in");
+        if (config.isolated_single_node)
+            return fail("isolated single-node is only valid in testnet/fakechain mode");
     } else if (config.expected_nettype != "testnet" &&
                config.expected_nettype != "fakechain") {
         return fail("live submission requires expected nettype testnet, fakechain, "
@@ -1029,8 +1026,9 @@ SubmissionRpcResult MockSubmissionTransport::execute(
                 return fail_preflight("untrusted_get_info");
             if (!network_identity_consistent(pre_info, config_.expected_nettype))
                 return fail_preflight("nettype_mismatch");
-            if (config_.expected_nettype == "mainnet" &&
-                !mainnet_status_synchronized(pre_info))
+            if (!daemon_status_synchronized(
+                    pre_info, config_.isolated_single_node &&
+                                   config_.expected_nettype != "mainnet"))
                 return fail_preflight("daemon_not_synchronized");
             if (pre_info.height != command.height ||
                 pre_info.height != attempt->height ||
@@ -1343,7 +1341,8 @@ BlockSubmissionController::BlockSubmissionController(
     std::function<std::uint64_t()> owner_clock,
     bool live_isolated_submission,
     std::string expected_nettype,
-    std::function<std::uint64_t()> owner_wall_clock)
+    std::function<std::uint64_t()> owner_wall_clock,
+    bool isolated_single_node)
     : registry_(&registry),
       gate_(registry),
       limits_(limits),
@@ -1352,6 +1351,7 @@ BlockSubmissionController::BlockSubmissionController(
       log_sink_(std::move(log_sink)),
       selected_fixture_hash_hex_(std::move(selected_fixture_hash_hex)),
       live_isolated_submission_(live_isolated_submission),
+      isolated_single_node_(isolated_single_node),
       expected_nettype_(std::move(expected_nettype)),
       controller_lifetime_(next_transport_session()),
       transport_lifetime_id_(transport_lifetime_id == 0
@@ -2532,6 +2532,7 @@ bool BlockSubmissionController::schedule_submission(const FreshChainState& chain
 
 bool BlockSubmissionController::schedule_reconciliation(std::uint64_t now_ms) {
     if (shutdown_ || !command_sink_) return false;
+    if (!reconciliation_prerequisite_available(now_ms)) return false;
     auto note_timeout_on_target = [&]() {
         if (reconcile_.archived) {
             if (auto* archived = find_archived(reconcile_.candidate_key)) {
@@ -2801,7 +2802,9 @@ void BlockSubmissionController::tick(std::uint64_t now_ms,
         reconcile_ = ReconcilePlan{};
     }
     for (std::size_t scheduled = 0; scheduled < 2 && !pending_; ++scheduled) {
-        const bool reconcile_ready = reconciliation_due(now_ms);
+        const bool reconcile_ready =
+            reconciliation_prerequisite_available(now_ms) &&
+            reconciliation_due(now_ms);
         const bool submission_ready =
             allow_submission && submission_work_due(now_ms, chain);
         bool did = false;
@@ -3066,6 +3069,28 @@ void BlockSubmissionController::note_chain_stale(
                  ",\"detail\":" + json_quote(result.detail));
 }
 
+bool BlockSubmissionController::reconciliation_prerequisite_available(
+    std::uint64_t now_ms) const noexcept {
+    return now_ms >= reconciliation_prerequisite_retry_after_ms_;
+}
+
+void BlockSubmissionController::note_reconciliation_diagnostic(
+    const Hash32& candidate_hash, const char* reason,
+    bool shared_prerequisite) {
+    std::string key = shared_prerequisite
+                          ? std::string("shared:daemon_authority")
+                          : std::string(reason) + ":" + hex_hash(candidate_hash);
+    if (!reconciliation_diagnostic_keys_.insert(std::move(key)).second)
+        return;
+    note_log("reconciliation_inconclusive",
+             "\"block_hash\":\"" + hex_hash(candidate_hash) +
+                 "\",\"reason\":" + json_quote(reason));
+}
+
+void BlockSubmissionController::clear_reconciliation_diagnostics() {
+    reconciliation_diagnostic_keys_.clear();
+}
+
 void BlockSubmissionController::on_result(const SubmissionRpcResult& result,
                                           std::uint64_t now_ms) {
     if (result.controller_lifetime != controller_lifetime_ ||
@@ -3180,14 +3205,21 @@ void BlockSubmissionController::handle_reconciliation_result(
                                 ReconciliationObservation observation,
                                 bool count_contradiction,
                                 InconclusiveCause cause =
-                                    InconclusiveCause::transient) {
+                                    InconclusiveCause::transient,
+                                bool shared_prerequisite = false) {
         if (count_contradiction)
             ++cumulative_.reconciliation_contradictions;
+        if (shared_prerequisite) {
+            const std::uint64_t base_interval =
+                std::min(limits_.reconciliation_interval_ms,
+                         limits_.archived_reconcile_interval_ms);
+            reconciliation_prerequisite_retry_after_ms_ =
+                add_ms(now_ms, base_interval);
+        }
         set_observation(observation, cause);
         reconcile_ = ReconcilePlan{};
-        note_log("reconciliation_inconclusive",
-                 "\"block_hash\":\"" + hex_hash(candidate_hash) +
-                     "\",\"reason\":" + json_quote(reason));
+        note_reconciliation_diagnostic(candidate_hash, reason,
+                                       shared_prerequisite);
     };
 
     if (reconcile_.stage == 0) {
@@ -3195,35 +3227,35 @@ void BlockSubmissionController::handle_reconciliation_result(
             if (is_timeout_error(result.error)) {
                 ++cumulative_.reconciliation_timeouts;
                 abort_plan("status_query_timeout",
-                           ReconciliationObservation::inconclusive_timeout, false);
+                           ReconciliationObservation::inconclusive_timeout, false,
+                           InconclusiveCause::transient, true);
             } else {
                 ++cumulative_.reconciliation_errors;
                 abort_plan("status_query_failed",
                            ReconciliationObservation::inconclusive_contradictory,
-                           false);
+                           false, InconclusiveCause::transient, true);
             }
             return;
         }
         const auto& info = *result.info;
         bool status_usable = false;
         if (live_isolated_submission_) {
-            // Isolated testnet/regtest single-node daemons legitimately report
-            // offline=true and target_height=0; mainnet must be synchronized.
-            status_usable = info.height != 0 &&
-                            network_identity_consistent(info, expected_nettype_) &&
-                            (expected_nettype_ == "mainnet"
-                                 ? mainnet_status_synchronized(info)
-                                 : (info.target_height == 0 ||
-                                    info.height >= info.target_height));
+            // Isolated testnet/fakechain single-node daemons may report
+            // offline=true and target_height=0 only with the explicit opt-in;
+            // mainnet always requires synchronized status with a live peer.
+            status_usable =
+                network_identity_consistent(info, expected_nettype_) &&
+                daemon_status_synchronized(
+                    info, isolated_single_node_ &&
+                              expected_nettype_ != "mainnet");
         } else {
-            status_usable = !info.offline && info.target_height != 0 &&
-                            info.height >= info.target_height && info.height != 0;
+            status_usable = daemon_status_synchronized(info, false);
         }
         if (!status_usable) {
             ++cumulative_.reconciliation_errors;
             abort_plan("status_untrusted_or_unsynchronized",
                        ReconciliationObservation::inconclusive_contradictory,
-                       false);
+                       false, InconclusiveCause::transient, true);
             return;
         }
         reconcile_.chain_height = info.height;
@@ -3346,12 +3378,13 @@ void BlockSubmissionController::handle_reconciliation_result(
         if (is_timeout_error(result.error)) {
             ++cumulative_.reconciliation_timeouts;
             abort_plan("final_status_timeout",
-                       ReconciliationObservation::inconclusive_timeout, false);
+                       ReconciliationObservation::inconclusive_timeout, false,
+                       InconclusiveCause::transient, true);
         } else {
             ++cumulative_.reconciliation_errors;
             abort_plan("final_status_failed",
                        ReconciliationObservation::inconclusive_contradictory,
-                       false);
+                       false, InconclusiveCause::transient, true);
         }
         return;
     }
@@ -3359,21 +3392,17 @@ void BlockSubmissionController::handle_reconciliation_result(
     bool final_status_usable = false;
     if (live_isolated_submission_) {
         final_status_usable =
-            info.height != 0 &&
             network_identity_consistent(info, expected_nettype_) &&
-            (expected_nettype_ == "mainnet"
-                 ? mainnet_status_synchronized(info)
-                 : (info.target_height == 0 ||
-                    info.height >= info.target_height));
+            daemon_status_synchronized(
+                info, isolated_single_node_ && expected_nettype_ != "mainnet");
     } else {
-        final_status_usable = !info.offline && info.target_height != 0 &&
-                              info.height >= info.target_height && info.height != 0;
+        final_status_usable = daemon_status_synchronized(info, false);
     }
     if (!final_status_usable) {
         ++cumulative_.reconciliation_errors;
         abort_plan("final_status_untrusted",
                    ReconciliationObservation::inconclusive_contradictory,
-                   false);
+                   false, InconclusiveCause::transient, true);
         return;
     }
     if (info.height != reconcile_.chain_height ||
@@ -3386,6 +3415,7 @@ void BlockSubmissionController::handle_reconciliation_result(
         return;
     }
     if (reconcile_.observation_absent) {
+        clear_reconciliation_diagnostics();
         set_observation(ReconciliationObservation::not_observable);
         reconcile_ = ReconcilePlan{};
         note_log("reconciliation_not_observable",
@@ -3413,6 +3443,7 @@ void BlockSubmissionController::handle_reconciliation_result(
                                        reconcile_.header_depth,
                                        ReconciliationObservation::alternative_chain);
         }
+        clear_reconciliation_diagnostics();
         set_observation(ReconciliationObservation::alternative_chain);
         reconcile_ = ReconcilePlan{};
         return;
@@ -3434,6 +3465,7 @@ void BlockSubmissionController::handle_reconciliation_result(
                                        false, reconcile_.header_depth,
                                        ReconciliationObservation::canonical);
         }
+        clear_reconciliation_diagnostics();
         set_observation(ReconciliationObservation::canonical);
         reconcile_ = ReconcilePlan{};
         return;
@@ -3885,8 +3917,12 @@ std::uint64_t BlockSubmissionController::next_wake_ms(std::uint64_t now_ms) cons
             state == BlockState::matured ||
             state == BlockState::orphaned ||
             state == BlockState::rejected ||
-            state == BlockState::submission_not_sent)
-            consider(record.next_reconcile_ms);
+            state == BlockState::submission_not_sent) {
+            const std::uint64_t due =
+                std::max(record.next_reconcile_ms,
+                         reconciliation_prerequisite_retry_after_ms_);
+            consider(due);
+        }
         // Retention: archive_reason_for() archives terminal attempted
         // candidates once the hold elapses (run_retention on tick). Only a
         // future hold expiry is a wake: an elapsed hold that is still
@@ -3912,8 +3948,11 @@ std::uint64_t BlockSubmissionController::next_wake_ms(std::uint64_t now_ms) cons
             }
         }
     }
-    for (const auto& archived : archived_)
-        if (archived.snapshot.had_intention) consider(archived.next_reconcile_ms);
+    for (const auto& archived : archived_) {
+        if (!archived.snapshot.had_intention) continue;
+        consider(std::max(archived.next_reconcile_ms,
+                          reconciliation_prerequisite_retry_after_ms_));
+    }
     return next;
 }
 

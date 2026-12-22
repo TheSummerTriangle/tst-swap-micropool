@@ -1,4 +1,4 @@
-TST Swap MicroPool 0.1.0-early-access (Revision 3) - Windows x64
+TST Swap MicroPool 0.1.0-early-access (Revision 4) - Windows x64
 
 Self-hosted solo mining for Swap (XWP). Native, lightweight, headless pool with
 an optional Catppuccin Mocha terminal console, setup wizard and read-only
@@ -10,8 +10,8 @@ Native Windows package status:
   short native package smoke test (launchers, setup wizard, loopback mock
   server, read-only console render, clean shutdown). The Winsock/WSAPoll server
   transport and interactive Mocha console terminal path are implemented for
-  Windows. Revision 3 adds reconciliation and eligibility status corrections,
-  block reward and effort statistics, and updated documentation. This is an
+  Windows. Revision 4 adds the MP-REL-003 mainnet synchronization startup hotfix and
+  bounded reconciliation retry gating on top of Revision 3. This is an
   unsigned Early Access package, not production-ready; the full Windows
   qualification and the endurance and production gates remain open. See
   docs/DISTRIBUTION.md and docs/RELEASE-GATES.md.
@@ -24,7 +24,7 @@ Windows commands:
   .\tst-swap-micropool.cmd launch --config micropool-config.json
 
 Downloads (release page):
-  https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access-r3
+  https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access-r4
   Windows: tst-swap-micropool-win64.zip
   Linux:   tst-swap-micropool-linux-x86_64.tar.zst
   Source:  tst-swap-micropool-corresponding-source.tar.zst

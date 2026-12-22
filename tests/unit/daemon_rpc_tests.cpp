@@ -201,6 +201,23 @@ void test_get_info_parsing(mp_test::Runner& test) {
     MP_CHECK(test, parsed.difficulty == UInt128::from_u64(2));
     MP_CHECK(test, parsed.top_block_hash_hex == std::string(64, 'a'));
     MP_CHECK(test, !parsed.offline && parsed.mainnet);
+    MP_EQ(test, parsed.outgoing_connections_count, 4u);
+    MP_EQ(test, parsed.incoming_connections_count, 0u);
+    {
+        const auto observed = jsonrpc_result(
+            "\"" + id + "\"",
+            get_info_result_json(16320797, std::string(64, 'b'), 8, 0, false,
+                                 0, "mainnet", 1, 0, true));
+        GetInfoResult zero_target;
+        MP_CHECK(test, bool(parse_get_info_response(observed, id, limits, zero_target)));
+        MP_EQ(test, zero_target.height, 16320797u);
+        MP_EQ(test, zero_target.target_height, 0u);
+        MP_EQ(test, zero_target.outgoing_connections_count, 1u);
+        MP_CHECK(test, daemon_status_synchronized(zero_target, false));
+        zero_target.outgoing_connections_count = 0;
+        MP_CHECK(test, !daemon_status_synchronized(zero_target, false));
+        MP_CHECK(test, daemon_status_synchronized(zero_target, true));
+    }
 
     // Numeric/string ID distinction and exact correlation.
     const auto numeric = "{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":" +

@@ -65,6 +65,20 @@ Reconciliation continues for rejected and definitely-not-sent candidates (they
 may later be proven canonical externally) as well as accepted/unknown/confirmed/
 matured/orphaned candidates. It never authorizes another submission attempt.
 
+### Shared prerequisite gating and diagnostic episodes (MP-REL-003)
+
+A failed daemon status prerequisite (timeout, query failure, offline or
+unsynchronized/untrusted status) is a shared condition, not a per-record fact.
+The controller therefore applies a global retry gate using the smaller of
+`reconciliation_interval_ms` and `archived_reconcile_interval_ms`: pending hot
+and archived records are preserved unchanged, no per-record query storm is
+issued while the prerequisite is unavailable, and scheduling resumes promptly
+at the bounded retry deadline when authority returns. Repeated
+`reconciliation_inconclusive` diagnostics for the shared episode are emitted
+once and clear after a coherent reconciliation result; a later failure starts a
+new episode. Individual record state, persistence, submission at-most-once
+guarantees and consensus checks are unchanged.
+
 Cumulative `reconciliation_errors` and `reconciliation_timeouts` are event
 history and never decrease. Live operator warnings use the derived
 `current_gauges.unresolved_reconciliation_failures` count of records the

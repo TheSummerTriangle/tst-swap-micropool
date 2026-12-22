@@ -161,8 +161,14 @@ optional fields):
   `"Core is busy"`. The bridge now classifies both forms as core-busy; see
   `docs/LIVE-ISOLATED.md` (gap G-3).
 - `offline` and `untrusted` are explicit response flags. MP-004 treats offline,
-  untrusted, `height < target_height`, `target_height == 0`, or a BUSY/error
-  `getblocktemplate` as not-ready/unsafe for current work. It also requires a
+  untrusted, `height < target_height`, or a BUSY/error `getblocktemplate` as
+  not-ready/unsafe for current work. **Correction (MP-REL-003 / v3.4.1 source
+  re-read):** `target_height` is initialized to 0 and set only during sync; a
+  healthy synchronized node with a peer at the same top height can report
+  `target_height == 0`. A positive target requires `height >= target_height`;
+  a zero target is accepted only with `offline=false`, positive `height`, a
+  nonzero `top_block_hash` and at least one connected peer (or the explicit
+  isolated testnet/fakechain single-node opt-in). `get_info` also requires a
   template response to match a fresh trusted status: `template.height ==
   info.height`, `template.prev_hash == info.top_block_hash`, and
   `template.difficulty == info.difficulty`. A daemon reporting

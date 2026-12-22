@@ -220,6 +220,8 @@ existing `--mock-mode`/loopback/ephemeral listener restrictions:
 - `--mock-submission-expected-block-hash HEX` rejected unless
   `--mock-submit-blocks` is set.
 - `--reconciliation-interval-ms N` (default 100), `--eligibility-retry-ms N`
+  (reconciliation uses a shared prerequisite retry gate with
+  `archived_reconcile_interval_ms`; see `docs/CHAIN-RECONCILIATION.md`)
   (default 100), `--submission-owner-deadline-ms N` (default 1500; must be >=
   `--rpc-timeout-ms` and <= 600000).
 - Bounds: `--max-block-candidates N` (default 64),

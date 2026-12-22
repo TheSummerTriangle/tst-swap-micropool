@@ -96,12 +96,25 @@ struct GetInfoResult {
     bool stagenet = false;
     std::uint64_t height = 0;
     std::uint64_t target_height = 0;
+    std::uint64_t outgoing_connections_count = 0;
+    std::uint64_t incoming_connections_count = 0;
     UInt128 difficulty{};
     std::string nettype;
     Hash32 top_block_hash{};
     std::string top_block_hash_hex;
     std::string version;
 };
+
+// Official Swap v3.4.1 get_info synchronization semantics. target_height is
+// a sync-progress target, not a readiness flag: upstream initializes it to 0,
+// sets it only when a peer reports a higher height, and can reset it to 0
+// when no synchronizing connection remains. A fully synchronized node can
+// therefore report target_height == 0 while holding a peer at the same tip.
+// A positive target must be reached; a zero target is accepted only with
+// proof of a live network peer and a coherent positive-height chain, or for an
+// explicitly opted-in isolated single-node testnet/fakechain daemon.
+bool daemon_status_synchronized(const GetInfoResult& info,
+                                bool isolated_single_node = false) noexcept;
 
 struct GetBlockTemplateResult {
     bool untrusted = false;

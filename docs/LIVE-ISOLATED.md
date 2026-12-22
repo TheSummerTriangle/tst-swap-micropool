@@ -51,13 +51,25 @@ network must be verified from `get_info` (below), and stagenet is excluded from
 - `get_info` does not call `check_core_ready()`. `m_synchronized` is
   initialized from `--offline` (`cryptonote_protocol_handler.inl:86`) and is
   otherwise set only when a peer connection completes sync.
-- `target_height` stays **0** until a peer reports a height
-  (`cryptonote_core.cpp:234, 1963-1970`; `protocol_handler.inl:384, 1068-1069`).
+- `target_height` stays **0** until a peer reports a higher height
+  (`cryptonote_core.cpp:234, 1963-1970`; `protocol_handler.inl:334-344, 384, 1068-1069, 2612-2628`).
+  It is a sync-progress target, not a readiness flag: a fully synchronized
+  daemon that restarts and connects to a peer at the same top height can leave
+  `target_height == 0` indefinitely; closing connections can also reset it.
+  `get_info` does not expose `m_synchronized`; `getblocktemplate` enforces it
+  via `check_core_ready()` (`core_rpc_server.cpp:370-380, 1705-1710`).
+- MP-REL-003 predicate: a positive target requires `height >= target_height`;
+  a zero target is accepted only when `offline=false`, `height > 0`, the top
+  hash is nonzero, and at least one peer connection is reported (or an explicit
+  `--daemon-single-node` testnet/fakechain opt-in). This fixed the observed
+  mainnet startup failure (healthy daemon, one connected peer, `target_height:0`)
+  without accepting peerless/unknown/offline zero-target nodes. Status freshness
+  and template consensus checks are unchanged.
 - A **single isolated daemon** therefore reports either (a) `offline:true`,
-  `target_height:0` with `getblocktemplate` working (`--offline`, or regtest), or
-  (b) not synchronized (template error `-9`). The MP-004 readiness rules treat
-  `offline`, `target_height == 0` and a core-busy template as unusable, so
-  case (a) could **never** reach `ready`. See gap G-1.
+  `target_height:0` with `getblocktemplate` working (`--offline`, or regtest),
+  or (b) not synchronized (template error `-9`). Case (a) requires the explicit
+  `--daemon-single-node` opt-in (gap G-1); `offline`, unproven zero target, and
+  a core-busy template stay unusable/fail-closed by default.
 - Topologies that need no relaxation: two isolated loopback daemons in an
   exclusive-node pair, where the serving daemon syncs from its peer, sets
   `target_height` and clears `offline`.
@@ -112,7 +124,7 @@ OPEN, as already recorded.
 
 | ID | Gap | Resolution |
 |---|---|---|
-| G-1 | A peerless single-node daemon (`offline`, `target_height 0`) could never become ready | **Fixed, opt-in:** `--daemon-single-node`, valid only with a declared testnet/fakechain; the daemon's own `getblocktemplate` gate stays authoritative; `target_height > height` is still "behind" |
+| G-1 | A peerless single-node daemon (`offline`, `target_height 0`) could never become ready | **Fixed, opt-in:** `--daemon-single-node`, valid only with a declared testnet/fakechain; the daemon's own `getblocktemplate` gate stays authoritative; `target_height > height` is still "behind". **MP-REL-003:** peer-connected online zero-target mainnet status is also accepted with connected-peer evidence and without relaxing offline/unknown rejection |
 | G-2 | `nettype` parsed but never used; the mock reports `mainnet` | **Fixed:** `--daemon-expected-nettype` is mandatory (`testnet`/`fakechain` only); mismatch or contradictory `mainnet`/`testnet`/`stagenet` flags fail closed on every poll, including mid-session |
 | G-3 | Official not-ready is error `-9`; bridge only knew the `BUSY` result, so `-9` kept stale work "degraded" instead of withdrawing it | **Fixed:** `-9` on `getblocktemplate` classifies as core-busy (immediate invalidation); other daemon errors stay generic |
 | G-4 | A reachable but unusable daemon (offline, unsynchronized, wrong network) was re-polled on every owner-loop iteration: ≈ 630 `get_info` requests in 0.5 s (~1,200/s) in the negative control, one TCP connection each | **Fixed** (pre-existing defect): such polls are spaced by `--tip-poll-interval-ms`; negative control reverted and confirmed failing |

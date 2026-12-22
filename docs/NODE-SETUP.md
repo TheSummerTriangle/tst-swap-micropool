@@ -125,10 +125,11 @@ Look in the reply for:
 | Field | Ready when |
 |---|---|
 | `nettype` | `"mainnet"` |
-| `offline` | `false` |
-| `height` and `target_height` | `target_height` is above zero and `height` has reached it |
+| `offline`, `untrusted` | `false` |
+| `height` | positive and advancing with the network |
+| `target_height` | when above zero, `height` has reached it; when `0`, at least one connected peer (`outgoing_connections_count` or `incoming_connections_count`) and a nonzero `top_block_hash` |
 
-MicroPool checks these same fields on every poll and gives no work to miners until they are right.
+Swap's `target_height` is a sync-progress value, not a readiness flag: a fully synchronized node can report `0` (for example after a restart while a peer reports the same top height). MicroPool checks these fields on every poll and gives no work to miners until they are right; a zero target without connected peer evidence is refused.
 
 ## 4. Connect MicroPool to the node
 

@@ -33,6 +33,8 @@ struct MockChainStatus {
     UInt128 difficulty{};
     bool offline = false;
     bool untrusted = false;
+    std::uint64_t outgoing_connections_count = 4;
+    std::uint64_t incoming_connections_count = 0;
     std::string nettype = "mainnet";
     std::uint64_t chain_time_seconds = 0;
 };

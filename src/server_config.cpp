@@ -205,6 +205,7 @@ ConfigValidation validate_server_config(const ServerConfig& config) {
                             "durable at-most-once submission and duplicate suppression");
             MockSubmissionConfig submission;
             submission.live_isolated = true;
+            submission.isolated_single_node = config.daemon_single_node;
             submission.host = config.daemon_rpc_host;
             submission.port = config.daemon_rpc_port;
             submission.expected_nettype = config.daemon_expected_nettype;

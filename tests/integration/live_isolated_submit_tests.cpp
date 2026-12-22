@@ -362,6 +362,10 @@ void test_mainnet_submission_end_to_end(mp_test::Runner& test,
     auto node = std::make_shared<MockChainRpcNode>(make_template_fixture(fixture));
     node->set_nettype("mainnet");
     node->set_allow_json_rpc_submit(true);
+    // MP-REL-003 measured startup shape: synchronized mainnet daemon with a
+    // live peer, offline=false, untrusted=false and target_height=0.
+    node->set_target_height_exact(0);
+    node->set_connected_peers(1, 0);
     auto rpc = std::make_unique<MockSwapRpcServer>(
         [node](const MockRpcRequest& req) { return node->handle(req); });
 
@@ -512,7 +516,7 @@ private:
 
 void test_live_preflight_rejects_stale_parent_or_wrong_nettype(
     mp_test::Runner& test, const FixtureData& fixture) {
-    for (int scenario = 0; scenario < 2; ++scenario) {
+    for (int scenario = 0; scenario < 3; ++scenario) {
         auto node = std::make_shared<MockChainRpcNode>(make_template_fixture(fixture));
         node->set_nettype("fakechain");
         node->set_allow_json_rpc_submit(true);
@@ -535,8 +539,12 @@ void test_live_preflight_rejects_stale_parent_or_wrong_nettype(
             Hash32 bad_top{};
             bad_top.fill(0x7a);
             node->set_status(setup.height, hex32(bad_top), setup.height, false);
-        } else {
+        } else if (scenario == 1) {
             node->set_nettype("mainnet");
+        } else {
+            // Zero target without a connected peer is not proof of sync.
+            node->set_target_height_exact(0);
+            node->set_connected_peers(0, 0);
         }
         barrier.release();
         SubmissionRpcResult result;
@@ -557,6 +565,9 @@ void test_live_preflight_rejects_stale_parent_or_wrong_nettype(
                   static_cast<int>(SubmissionTransportOutcome::not_submitted));
             MP_CHECK(test, result.detail.find("live_preflight_rejected") !=
                                std::string::npos);
+            if (scenario == 2)
+                MP_CHECK(test, result.detail.find("daemon_not_synchronized") !=
+                                   std::string::npos);
             rig.controller().on_result(result, 1001);
         }
         MP_EQ(test, node->submit_requests(), 0u);

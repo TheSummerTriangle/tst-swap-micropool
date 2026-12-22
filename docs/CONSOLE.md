@@ -145,10 +145,19 @@ The renderer follows the published TST Miner Mocha 2.x conventions:
   `live`/`archived` provenance. Overview and Blocks show a nonzero live
   retryable-reconciliation gauge as Mocha yellow `Reconciliation · N pending
   rechecks` and remove that line at zero; genuine operational failures remain
-  red warnings. Detailed N retains reconciliation diagnostics: pending
-  rechecks, historical cumulative `Reconcile errors`, eligibility failures and
-  their reasons. Legacy snapshots without the live gauge keep the cumulative
-  red fallback. Default path is
+  red warnings. Overview, Summary and Blocks warn only on the live
+  `current_eligibility_failures` gauge and hide the eligibility warning when it
+  is zero. Normal deferred eligibility conditions render in Mocha yellow as
+  `Eligibility  N pending`; only the genuine subset (integrity, fixture or
+  configuration, same-parent difficulty inconsistency) is red
+  (`Warning  N eligibility failures`). Detailed N retains cumulative
+  eligibility failures (history, not red once the live gauge is present),
+  `Eligibility pending` / `Eligibility errors`, failure reasons (yellow when
+  every current failure is pending, red otherwise) and reconciliation
+  diagnostics (pending rechecks, genuine failures and historical cumulative
+  `Reconcile errors`). Legacy snapshots without the live gauge keep the
+  cumulative red fallback; snapshots with the gauge but without the genuine
+  subset treat every current failure as pending. Default path is
   `$TST_MICROPOOL_PREFERENCES`, else `$XDG_CONFIG_HOME/tst-swap-micropool/preferences.json`,
   else `~/.config/tst-swap-micropool/preferences.json`. CLI flags override
   persisted values; `--preferences PATH` selects another file and
@@ -161,7 +170,7 @@ The renderer follows the published TST Miner Mocha 2.x conventions:
 | `H` | Compact four-group overview: Pool, Performance, Shares and Blocks, with mode and operational status in the header. Detailed mode adds server resources, template/telemetry detail, capacity, job counters and historical recovery information. |
 | `S` | Simple share totals, acceptance and stale percentages, plus a compact worker table (worker, connected duration, estimated effective rate, accepted/rejected/stale). Compact mode includes server p95 and last processing latency. Detailed mode adds duplicate/mismatch/predecessor accounting, latency samples and verification counters. Network RTT is never shown because it is not measured. |
 | `B` | Confirmed/matured/orphaned totals and a simple paginated history table (full height, status, live confirmations, time) with one navigation footer. Detailed mode adds hashes, candidate/submission counters and archival provenance. |
-| `N` | Two compact sections: Node (connection/synchronization, RPC latency and significant errors) and Network (height, difficulty, estimated network graph rate, estimated time to find). Detailed mode adds template, tip, nettype, reconnects, internal counters, reconciliation diagnostics (pending rechecks, genuine reconciliation failures, cumulative reconcile errors, eligibility failures and reasons) and rewards/effort methodology (reward source, gross-vs-matured estimate basis, current/average effort, completed rounds, effort basis and round scope). |
+| `N` | Two compact sections: Node (connection/synchronization, RPC latency and significant errors) and Network (height, difficulty, estimated network graph rate, estimated time to find). Detailed mode adds template, tip, nettype, reconnects, internal counters, reconciliation diagnostics (pending rechecks, genuine reconciliation failures, cumulative reconcile errors, eligibility failures and reasons), pending/genuine eligibility counts and rewards/effort methodology (reward source, gross-vs-matured estimate basis, current/average effort, completed rounds, effort basis and round scope). |
 | `P` | Concise persistence health, stored/archived candidates and database size; genuine errors such as failed commits, corruption, saturation or mining pause remain prominent. Detailed mode adds schema, WAL, commit latency, nonce, queue and recovery metadata. |
 | `A` | Toggle accepted-share event notifications (off by default) |
 | `J` | Toggle new-job event notifications (off by default) |
@@ -231,8 +240,9 @@ the server snapshot writer, monitor parser and tests:
   plus stale-reason counters.
 - `blocks`: `BlockLifecycleMetrics` cumulative/current counts, bounded recent
   candidate snapshots (canonical hash, height, explicit state, confirmations,
-  chain height, canonical/matured/eligibility flags, archived marker), and
-  additive optional MP-UI-013 mining fields: `block_reward_atomic` (authoritative
+  chain height, canonical/matured/eligibility flags, archived marker), additive
+  optional `current_eligibility_failures` live gauge and its optional
+  `genuine_eligibility_failures` subset (both absent in older snapshots), and additive optional MP-UI-013 mining fields: `block_reward_atomic` (authoritative
   template `expected_reward` in 1e-12 XWP atomic units), `current_effort_ratio`
   and `average_effort_ratio` (1.0 = 100%; null when unknown/unavailable) and
   `completed_effort_rounds`. Missing values are `null`, never fabricated.

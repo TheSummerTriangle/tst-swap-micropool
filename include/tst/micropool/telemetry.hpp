@@ -166,6 +166,13 @@ struct BlockTelemetry {
     std::uint64_t duplicate_candidates = 0;
     std::uint64_t alternative_proofs = 0;
     std::uint64_t eligibility_failures = 0;
+    // Live count of candidates currently blocked on eligibility; absent in
+    // older snapshots, which retain the cumulative red fallback.
+    std::optional<std::uint64_t> current_eligibility_failures;
+    // Subset of the live gauge that is a genuine failure (integrity,
+    // fixture/configuration or difficulty inconsistency); the remainder are
+    // normal pending deferrals. Absent in older snapshots.
+    std::optional<std::uint64_t> genuine_eligibility_failures;
     std::uint64_t reconciliation_errors = 0;
     std::optional<std::uint64_t> unresolved_reconciliation_failures;
     // Subset of the unresolved gauge that is a genuine failure (contradictory

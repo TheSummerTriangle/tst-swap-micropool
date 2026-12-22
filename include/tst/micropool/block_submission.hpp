@@ -394,6 +394,9 @@ struct BlockLifecycleCumulativeMetrics {
     std::uint64_t duplicate_candidates = 0;
     std::uint64_t alternative_proofs = 0;
     std::uint64_t eligibility_failures = 0;
+    // Evaluations of a candidate's eligibility (diagnostic: distinguishes
+    // re-evaluation activity from deduplicated failure episodes).
+    std::uint64_t eligibility_evaluations = 0;
     std::uint64_t identity_conflicts = 0;
     std::uint64_t late_acknowledgements = 0;
     std::uint64_t out_of_order_results = 0;
@@ -448,6 +451,12 @@ struct BlockLifecycleCurrentMetrics {
     // Subset of the aggregate that is a genuine failure: contradictory chain
     // evidence or an internal reconcile-enqueue failure.
     std::uint64_t genuine_reconciliation_failures = 0;
+    // Live gauge: candidates currently blocked on an eligibility failure.
+    std::uint64_t current_eligibility_failures = 0;
+    // Subset of the gauge that is not a normal chain/authority deferral
+    // (candidate integrity, fixture/configuration or same-parent difficulty
+    // inconsistency). The remainder are pending deferrals.
+    std::uint64_t genuine_eligibility_failures = 0;
     std::uint64_t pending_submissions = 0;
     std::uint64_t unknown_outcomes = 0;
     std::uint64_t reconciliation_work = 0;
@@ -708,6 +717,20 @@ private:
         bool observation_orphan = false;
         bool observation_absent = false;
     };
+    struct EligibilityContext {
+        bool tip_known = false;
+        bool tip_authorized = false;
+        bool synchronized = false;
+        bool authoritative = false;
+        std::uint64_t tip_height = 0;
+        Hash32 top_hash{};
+        UInt128 next_difficulty{};
+        std::uint64_t authority_generation = 0;
+        // Deliberately excludes daemon status generations and rolling
+        // authority deadlines: an unchanged-tip refresh cannot alter
+        // eligibility, and expiry is captured by `authoritative`.
+        bool operator==(const EligibilityContext&) const noexcept = default;
+    };
     struct ManagedCandidate {
         std::shared_ptr<const AdmittedCandidate> candidate;
         std::uint64_t key = 0;
@@ -718,6 +741,8 @@ private:
         std::uint64_t next_reconcile_ms = 0;
         bool eligibility_failed = false;
         std::string last_eligibility_failure;
+        EligibilityContext eligibility_context{};
+        bool eligibility_context_valid = false;
         std::uint64_t confirmations = 0;
         std::uint64_t chain_height = 0;
         bool canonical = false;
@@ -759,7 +784,12 @@ private:
     bool schedule_submission(const FreshChainState& chain, std::uint64_t now_ms);
     bool schedule_reconciliation(std::uint64_t now_ms);
     bool reconciliation_due(std::uint64_t now_ms) const;
-    bool submission_work_due(std::uint64_t now_ms) const;
+    bool submission_work_due(std::uint64_t now_ms,
+                             const FreshChainState& chain) const;
+    EligibilityContext eligibility_context_for(const FreshChainState& chain,
+                                              std::uint64_t now_ms) const noexcept;
+    bool eligibility_retry_due(const ManagedCandidate& record, std::uint64_t now_ms,
+                               const FreshChainState& chain) const noexcept;
     void expire_pending(std::uint64_t now_ms);
     void note_reconcile_timeout(std::uint64_t now_ms);
     void handle_submission_result(const SubmissionRpcResult& result,

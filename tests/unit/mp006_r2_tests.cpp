@@ -1424,6 +1424,88 @@ void test_atomic_lifecycle_evidence_callbacks(const FixtureData& fixture) {
 
 } // namespace
 
+// MP-REL-002R1 (A4): a durable candidate persisted while blocked on an
+// eligibility failure is recovered, shown as an immediate pending (or genuine)
+// gauge, re-evaluated exactly once after restart, then kept deduplicated and
+// still submitted (never lost, never duplicated) once its parent is eligible.
+void test_failed_candidate_recovery(const FixtureData& fixture) {
+    CandidateSetup setup(fixture);
+    FreshChainState stale = setup.chain;
+    stale.tip_height = setup.height + 1;
+    stale.top_hash.fill(0x11);
+
+    {
+        RecoveryResult rr = make_admitted_bundle(setup);
+        rr.recovered_candidates[0].lifecycle_state = BlockState::awaiting_eligibility;
+        rr.recovered_candidates[0].eligibility_failed = true;
+        rr.recovered_candidates[0].last_eligibility_failure = "incompatible_parent";
+        RecoveryData rd = build_recovery_data(rr);
+        check(rd.ok(), "failed-candidate recovery data validates");
+        ControllerRig rig(setup, 888, true);
+        check(rig.controller->restore_from_recovery(rd, 5000), "failed restore accepted");
+        auto metrics = rig.controller->metrics();
+        check(metrics.current.current_eligibility_failures == 1 &&
+                  metrics.current.genuine_eligibility_failures == 0,
+              "restored failed candidate is a pending deferral gauge");
+        check(metrics.cumulative.eligibility_failures == 0 &&
+                  metrics.cumulative.eligibility_evaluations == 0,
+              "restore does not count a failure episode");
+
+        // First tick: re-evaluated exactly once (context is not yet known).
+        rig.tick(5001, stale);
+        metrics = rig.controller->metrics();
+        check(metrics.cumulative.eligibility_evaluations == 1 &&
+                  metrics.cumulative.eligibility_failures == 1,
+              "restart re-evaluates once and counts one episode");
+        check(!rig.intention_completion && rig.commands.empty(),
+              "recovered ineligible candidate is not submitted");
+        // Unchanged-tip refreshes and repeated polls do not re-evaluate.
+        FreshChainState refreshed = stale;
+        for (std::uint64_t i = 1; i <= 4; ++i) {
+            refreshed.daemon_generation = stale.daemon_generation + i;
+            refreshed.tip_deadline_ms = stale.tip_deadline_ms + i;
+            rig.tick(5001 + 100 * i, refreshed);
+        }
+        metrics = rig.controller->metrics();
+        check(metrics.cumulative.eligibility_evaluations == 1 &&
+                  metrics.cumulative.eligibility_failures == 1,
+              "no re-evaluation or episode growth after the first restart pass");
+        check(rig.controller->snapshots().size() == 1 &&
+                  rig.controller->snapshots()[0].eligibility_failed,
+              "recovered candidate retained while ineligible");
+
+        // Parent becomes eligible again: exactly one durable intention, then
+        // exactly one submission.
+        rig.tick(5600, setup.chain);
+        check(static_cast<bool>(rig.intention_completion),
+              "recovered candidate receives its first intention");
+        rig.intention_completion(true, "");
+        check(rig.commands.size() == 1 &&
+                  rig.commands[0].kind == SubmissionRpcKind::submit_block,
+              "recovered candidate submitted once after recovery");
+        rig.tick(5700, setup.chain);
+        check(rig.commands.size() == 1, "no duplicate submission after recovery");
+        check(rig.controller->metrics().current.current_eligibility_failures == 0,
+              "gauge clears once the recovered candidate is eligible");
+    }
+    // A persisted genuine (non-deferral) reason is red immediately.
+    {
+        RecoveryResult rr = make_admitted_bundle(setup);
+        rr.recovered_candidates[0].lifecycle_state = BlockState::awaiting_eligibility;
+        rr.recovered_candidates[0].eligibility_failed = true;
+        rr.recovered_candidates[0].last_eligibility_failure =
+            "approved_fixture_height_mismatch";
+        RecoveryData rd = build_recovery_data(rr);
+        check(rd.ok(), "genuine failed-candidate recovery data validates");
+        ControllerRig rig(setup, 888, true);
+        check(rig.controller->restore_from_recovery(rd, 5000), "genuine restore accepted");
+        const auto metrics = rig.controller->metrics();
+        check(metrics.current.current_eligibility_failures == 1 &&
+                  metrics.current.genuine_eligibility_failures == 1,
+              "restored genuine reason is a genuine gauge");
+    }
+}
+
 int main(int argc, char** argv) {
     try {
         if (argc < 5) throw std::runtime_error("expected two fixture txt/block pairs");
@@ -1435,6 +1517,7 @@ int main(int argc, char** argv) {
         test_saturation_and_storage_failure_boundary(fixture22);
         test_atomic_lifecycle_evidence_callbacks(fixture22);
         test_full_server_restart_positive_submission(fixture22, fixture23);
+        test_failed_candidate_recovery(fixture22);
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         return 1;

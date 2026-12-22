@@ -218,6 +218,164 @@ int main(int argc, char** argv) {
                                       "fixture eligibility reason"));
     MP_CHECK(test, line_contains_both(reason_detailed, "Eligibility failures", "2"));
 
+    // Live eligibility gauge: historical cumulative failures stay in `N`, but
+    // only current failures warn. Snapshots without the gauge keep the old
+    // cumulative warning covered above.
+    PoolTelemetrySnapshot live_eligibility = genuine_failure;
+    live_eligibility.blocks.current_eligibility_failures = 0;
+    for (const char key : {'H', 'B'}) {
+        const auto rendered = strip_ansi(
+            render_panel(key, live_eligibility, ascii_options(80)));
+        MP_CHECK(test, rendered.find("eligibility failures") == std::string::npos);
+    }
+    const auto live_idle =
+        strip_ansi(render_summary(live_eligibility, ascii_options(80)));
+    MP_CHECK(test, live_idle.find("eligibility failures") == std::string::npos);
+    const auto live_idle_detail =
+        strip_ansi(render_panel('N', live_eligibility, detailed_console));
+    MP_CHECK(test, line_contains_both(live_idle_detail, "Eligibility failures", "2"));
+    MP_CHECK(test, line_contains_both(live_idle_detail, "Eligibility pending", "0"));
+    MP_CHECK(test, line_contains_both(live_idle_detail, "Eligibility errors", "0"));
+    // Cumulative history is not red once the live gauge exists.
+    MP_CHECK(test, !contains_colored(
+                       render_panel('N', live_eligibility, [&] {
+                           Options o = detailed_console;
+                           o.color = true;
+                           return o;
+                       }()),
+                       "243;139;168", "2"));
+    // MP-REL-002R1: a normal deferral (no genuine subset) is a yellow pending
+    // count, never red.
+    live_eligibility.blocks.current_eligibility_failures = 1;
+    for (const char key : {'H', 'B'}) {
+        const auto rendered = strip_ansi(
+            render_panel(key, live_eligibility, ascii_options(80)));
+        MP_CHECK(test, line_contains_both(rendered, "Eligibility", "1 pending"));
+        MP_CHECK(test, rendered.find("eligibility failures") == std::string::npos);
+    }
+    const auto live_active =
+        strip_ansi(render_summary(live_eligibility, ascii_options(80)));
+    MP_CHECK(test, line_contains_both(live_active, "Eligibility", "1 pending"));
+    MP_CHECK(test, live_active.find("eligibility failures") == std::string::npos);
+    const auto live_pending_colored =
+        render_summary(live_eligibility, color_console);
+    MP_CHECK(test, contains_colored(live_pending_colored, "249;226;175", "1 pending"));
+    MP_CHECK(test, !contains_colored(live_pending_colored, "243;139;168", "1 pending"));
+    const auto live_active_detail =
+        strip_ansi(render_panel('N', live_eligibility, detailed_console));
+    MP_CHECK(test, line_contains_both(live_active_detail, "Eligibility failures", "2"));
+    MP_CHECK(test, line_contains_both(live_active_detail, "Eligibility pending", "1"));
+    MP_CHECK(test, line_contains_both(live_active_detail, "Eligibility errors", "0"));
+    // Failure reasons for pending-only deferrals are yellow; red once any
+    // genuine failure is present.
+    {
+        Options colored_detail = detailed_console;
+        colored_detail.color = true;
+        MP_CHECK(test, contains_colored(
+                           render_panel('N', live_eligibility, colored_detail),
+                           "249;226;175", "fixture eligibility reason"));
+    }
+
+    // Genuine subset: red, excluded from the yellow pending count.
+    {
+        PoolTelemetrySnapshot split = live_eligibility;
+        split.blocks.current_eligibility_failures = 3;
+        split.blocks.genuine_eligibility_failures = 1;
+        for (const char key : {'H', 'B'}) {
+            const auto rendered =
+                strip_ansi(render_panel(key, split, ascii_options(80)));
+            MP_CHECK(test, line_contains_both(rendered, "Eligibility", "2 pending"));
+            MP_CHECK(test, line_contains_both(rendered, "Warning",
+                                              "1 eligibility failures"));
+        }
+        const auto split_colored = render_summary(split, color_console);
+        MP_CHECK(test, contains_colored(split_colored, "249;226;175", "2 pending"));
+        MP_CHECK(test, contains_colored(split_colored, "243;139;168",
+                                        "1 eligibility failures"));
+        MP_CHECK(test, !contains_colored(split_colored, "243;139;168", "2 pending"));
+        const auto split_detail =
+            strip_ansi(render_panel('N', split, detailed_console));
+        MP_CHECK(test, line_contains_both(split_detail, "Eligibility pending", "2"));
+        MP_CHECK(test, line_contains_both(split_detail, "Eligibility errors", "1"));
+        Options colored_detail = detailed_console;
+        colored_detail.color = true;
+        MP_CHECK(test, contains_colored(render_panel('N', split, colored_detail),
+                                        "243;139;168", "fixture eligibility reason"));
+        // An over-large genuine subset is clamped to the aggregate.
+        split.blocks.genuine_eligibility_failures = 99;
+        const auto clamped = strip_ansi(render_summary(split, ascii_options(80)));
+        MP_CHECK(test, line_contains_both(clamped, "Warning", "3 eligibility failures"));
+        MP_CHECK(test, clamped.find("pending") == std::string::npos ||
+                           clamped.find("Eligibility") == std::string::npos);
+        PoolTelemetrySnapshot parsed_split;
+        split.blocks.genuine_eligibility_failures = 1;
+        MP_CHECK(test, parse_pool_telemetry_json(format_pool_telemetry_json(split),
+                                                 parsed_split, error));
+        MP_CHECK(test, parsed_split.blocks.genuine_eligibility_failures ==
+                           std::optional<std::uint64_t>{1u});
+    }
+
+    // Narrow terminals: the pending condition keeps its label, never widens
+    // the rendering (strict limit from 30 columns; at the 20-column floor the
+    // pre-existing layout minimum is the bound) and stays yellow.
+    {
+        const auto max_line_width = [](std::string_view text) {
+            std::size_t widest = 0;
+            std::size_t start = 0;
+            while (start < text.size()) {
+                const auto end = text.find('\n', start);
+                const auto line = text.substr(
+                    start, end == std::string_view::npos ? std::string_view::npos
+                                                          : end - start);
+                widest = std::max(widest, display_width(line));
+                if (end == std::string_view::npos) break;
+                start = end + 1;
+            }
+            return widest;
+        };
+        PoolTelemetrySnapshot quiet = live_eligibility;
+        quiet.blocks.current_eligibility_failures = 0;
+        for (const unsigned width : {20u, 30u, 40u, 60u}) {
+            Options narrow = ascii_options(width);
+            for (const char key : {'H', 'B'}) {
+                const auto rendered =
+                    strip_ansi(render_panel(key, live_eligibility, narrow));
+                const auto baseline = strip_ansi(render_panel(key, quiet, narrow));
+                MP_CHECK(test, max_line_width(rendered) <=
+                                   std::max<std::size_t>(width, max_line_width(baseline)));
+                MP_CHECK(test, rendered.find("Eligibility") != std::string::npos);
+            }
+            const auto summary = strip_ansi(render_summary(live_eligibility, narrow));
+            const auto quiet_summary = strip_ansi(render_summary(quiet, narrow));
+            MP_CHECK(test, max_line_width(summary) <=
+                               std::max<std::size_t>(width, max_line_width(quiet_summary)));
+            MP_CHECK(test, summary.find("Eligibility") != std::string::npos);
+            if (width >= 30u) {
+                MP_CHECK(test, max_line_width(summary) <= width);
+                MP_CHECK(test, line_contains_both(summary, "Eligibility", "1 pending"));
+            }
+            Options narrow_color = narrow;
+            narrow_color.color = true;
+            if (width >= 30u)
+                MP_CHECK(test, contains_colored(
+                                   render_summary(live_eligibility, narrow_color),
+                                   "249;226;175", "1 pending"));
+        }
+    }
+    PoolTelemetrySnapshot parsed_eligibility;
+    MP_CHECK(test, parse_pool_telemetry_json(
+                       format_pool_telemetry_json(live_eligibility),
+                       parsed_eligibility, error));
+    MP_CHECK(test, parsed_eligibility.blocks.current_eligibility_failures ==
+                       std::optional<std::uint64_t>{1u});
+    live_eligibility.blocks.current_eligibility_failures.reset();
+    PoolTelemetrySnapshot parsed_eligibility_legacy;
+    MP_CHECK(test, parse_pool_telemetry_json(
+                       format_pool_telemetry_json(live_eligibility),
+                       parsed_eligibility_legacy, error));
+    MP_CHECK(test, !parsed_eligibility_legacy.blocks.current_eligibility_failures
+                        .has_value());
+
     // MP-UI-013R1: the genuine subset (contradictory evidence / internal
     // enqueue failure) is red and excluded from the yellow pending count; the
     // aggregate stays 3 = 2 pending + 1 genuine.

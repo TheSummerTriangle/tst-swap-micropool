@@ -1258,6 +1258,7 @@ std::string format_block_lifecycle_metrics(const BlockLifecycleMetrics& m) {
         << ",\"duplicate_candidates\":" << c.duplicate_candidates
         << ",\"alternative_proofs\":" << c.alternative_proofs
         << ",\"eligibility_failures\":" << c.eligibility_failures
+        << ",\"eligibility_evaluations\":" << c.eligibility_evaluations
         << ",\"identity_conflicts\":" << c.identity_conflicts
         << ",\"late_acknowledgements\":" << c.late_acknowledgements
         << ",\"out_of_order_results\":" << c.out_of_order_results
@@ -1313,6 +1314,10 @@ std::string format_block_lifecycle_metrics(const BlockLifecycleMetrics& m) {
         << s.unresolved_reconciliation_failures
         << ",\"genuine_reconciliation_failures\":"
         << s.genuine_reconciliation_failures
+        << ",\"current_eligibility_failures\":"
+        << s.current_eligibility_failures
+        << ",\"genuine_eligibility_failures\":"
+        << s.genuine_eligibility_failures
         << ",\"pending_submissions\":" << s.pending_submissions
         << ",\"unknown_outcomes\":" << s.unknown_outcomes
         << ",\"reconciliation_work\":" << s.reconciliation_work
@@ -2055,13 +2060,57 @@ CandidateLedgerResult BlockSubmissionController::admit_candidate(
     return result;
 }
 
-bool BlockSubmissionController::submission_work_due(std::uint64_t now_ms) const {
+namespace {
+
+// MP-REL-002R1: normal chain/authority deferrals resolve by themselves (or by
+// stale archival) and are presented as pending. Everything else (candidate
+// integrity, fixture/configuration, or a same-parent difficulty
+// inconsistency) is a genuine failure; unknown reasons fail closed to genuine.
+// A restored row with no recorded reason is re-evaluated immediately, so it is
+// treated as pending.
+bool is_deferred_eligibility_reason(const std::string& reason) noexcept {
+    if (reason.empty()) return true;
+    return reason == "tip_unknown" || reason == "tip_not_authorized" ||
+           reason == "tip_authority_expired" || reason == "tip_height_zero" ||
+           reason == "unknown_parent" || reason == "incompatible_parent";
+}
+
+} // namespace
+
+BlockSubmissionController::EligibilityContext
+BlockSubmissionController::eligibility_context_for(
+    const FreshChainState& chain, std::uint64_t now_ms) const noexcept {
+    EligibilityContext context;
+    context.tip_known = chain.tip_known;
+    context.tip_authorized = chain.tip_authorized;
+    context.synchronized = chain.synchronized;
+    context.authoritative = fresh_chain_is_authoritative(chain, now_ms);
+    context.tip_height = chain.tip_height;
+    context.top_hash = chain.top_hash;
+    context.next_difficulty = chain.next_difficulty;
+    context.authority_generation = chain.authority_generation;
+    return context;
+}
+
+bool BlockSubmissionController::eligibility_retry_due(
+    const ManagedCandidate& record, std::uint64_t now_ms,
+    const FreshChainState& chain) const noexcept {
+    if (record.eligibility_failed) {
+        return !record.eligibility_context_valid ||
+               !(record.eligibility_context ==
+                 eligibility_context_for(chain, now_ms));
+    }
+    return record.next_eligibility_ms <= now_ms;
+}
+
+bool BlockSubmissionController::submission_work_due(
+    std::uint64_t now_ms, const FreshChainState& chain) const {
     if (!submission_enabled_ || shutdown_) return false;
     for (const auto& record : candidates_) {
         const auto state = record.lifecycle.state();
         if ((state == BlockState::admitted ||
              state == BlockState::awaiting_eligibility) &&
-            record.next_eligibility_ms <= now_ms)
+            eligibility_retry_due(record, now_ms, chain))
             return true;
     }
     return false;
@@ -2100,6 +2149,7 @@ bool BlockSubmissionController::schedule_submission(const FreshChainState& chain
     std::string chain_authority_reason;
     const bool authoritative =
         fresh_chain_is_authoritative(chain, now_ms, &chain_authority_reason);
+    const EligibilityContext context = eligibility_context_for(chain, now_ms);
     for (auto& record : candidates_) {
         const auto state = record.lifecycle.state();
         if (state != BlockState::admitted &&
@@ -2111,7 +2161,7 @@ bool BlockSubmissionController::schedule_submission(const FreshChainState& chain
         if (record.has_intention || record.archive_in_flight) continue;
         if (intention_in_flight_.count(record.key) != 0) continue;
         if (record.lifecycle.submission_attempts() != 0) continue;
-        if (record.next_eligibility_ms > now_ms) continue;
+        if (!eligibility_retry_due(record, now_ms, chain)) continue;
         if (current_pending_submission_count() + intention_in_flight_.size() >=
             limits_.max_pending_submissions) {
             ++cumulative_.pending_submission_rejections;
@@ -2129,12 +2179,19 @@ bool BlockSubmissionController::schedule_submission(const FreshChainState& chain
                      "\"reason\":\"reconciliation_work_capacity\"");
             return false;
         }
+        ++cumulative_.eligibility_evaluations;
         auto ineligible = [&](const std::string& reason) {
+            const bool new_failure_episode =
+                !record.eligibility_failed || !record.eligibility_context_valid ||
+                record.last_eligibility_failure != reason;
             if (record.lifecycle.state() == BlockState::admitted)
                 (void)apply_event(record, BlockEvent::awaiting_eligibility);
             record.eligibility_failed = true;
             record.last_eligibility_failure = reason;
+            record.eligibility_context = context;
+            record.eligibility_context_valid = true;
             record.next_eligibility_ms = add_ms(now_ms, limits_.eligibility_retry_ms);
+            if (!new_failure_episode) return;
             ++cumulative_.eligibility_failures;
             note_log("candidate_eligibility_failed",
                      "\"block_hash\":\"" +
@@ -2183,6 +2240,7 @@ bool BlockSubmissionController::schedule_submission(const FreshChainState& chain
         }
         record.eligibility_failed = false;
         record.last_eligibility_failure.clear();
+        record.eligibility_context_valid = false;
         if (record.lifecycle.state() == BlockState::awaiting_eligibility)
             (void)apply_event(record, BlockEvent::admitted);
 
@@ -2745,7 +2803,7 @@ void BlockSubmissionController::tick(std::uint64_t now_ms,
     for (std::size_t scheduled = 0; scheduled < 2 && !pending_; ++scheduled) {
         const bool reconcile_ready = reconciliation_due(now_ms);
         const bool submission_ready =
-            allow_submission && submission_work_due(now_ms);
+            allow_submission && submission_work_due(now_ms, chain);
         bool did = false;
         if (reconcile_ready && submission_ready) {
             if (last_scheduled_kind_ == 1)
@@ -3679,6 +3737,11 @@ BlockLifecycleMetrics BlockSubmissionController::metrics() const {
         }
         if (record.candidate)
             serialized_bytes += record.candidate->serialized_block().size();
+        if (record.eligibility_failed) {
+            ++s.current_eligibility_failures;
+            if (!is_deferred_eligibility_reason(record.last_eligibility_failure))
+                ++s.genuine_eligibility_failures;
+        }
         if (state == BlockState::submission_pending ||
             state == BlockState::submission_attempted)
             ++s.pending_submissions;
@@ -3803,8 +3866,19 @@ std::uint64_t BlockSubmissionController::next_wake_ms(std::uint64_t now_ms) cons
     for (const auto& record : candidates_) {
         const auto state = record.lifecycle.state();
         if (state == BlockState::admitted ||
-            state == BlockState::awaiting_eligibility)
-            consider(record.next_eligibility_ms);
+            state == BlockState::awaiting_eligibility) {
+            // Context-gated eligibility failures wake on a changed chain or
+            // authority state, not on a polling timer.
+            if (!record.eligibility_failed) {
+                consider(record.next_eligibility_ms);
+            } else if (latest_chain_set_ && latest_authority_ &&
+                       latest_chain_.has_tip_deadline) {
+                // Authority expiry is a genuine context transition even with
+                // an unchanged tip: wake at the lease deadline so the failure
+                // reason is re-evaluated (and never silently stale).
+                consider(latest_chain_.tip_deadline_ms);
+            }
+        }
         if (state == BlockState::accepted ||
             state == BlockState::unknown_outcome ||
             state == BlockState::confirmed ||

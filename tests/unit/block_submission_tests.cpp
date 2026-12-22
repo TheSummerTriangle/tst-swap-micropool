@@ -246,12 +246,14 @@ SubmissionRpcResult header_result(const SubmissionRpcCommand& command,
 
 struct ControllerRig {
     std::vector<SubmissionRpcCommand> commands;
+    std::vector<std::string> log_events;
     std::unique_ptr<BlockSubmissionController> controller;
     bool fail_sink = false;
 
     void init(const JobRegistry& registry, bool submission_enabled = true,
               BlockLifecycleLimits limits = {}, std::uint64_t session_id = 7) {
         commands.clear();
+        log_events.clear();
         controller = std::make_unique<BlockSubmissionController>(
             registry, limits, submission_enabled,
             [this](const SubmissionRpcCommand& command, std::string& error) {
@@ -262,8 +264,18 @@ struct ControllerRig {
                 commands.push_back(command);
                 return true;
             },
-            BlockLifecycleLogSink{},
+            BlockLifecycleLogSink{
+                [this](const std::string& event, const std::string&) {
+                    log_events.push_back(event);
+                }},
             session_id);
+    }
+
+    std::size_t count_logs(const std::string& event) const {
+        std::size_t count = 0;
+        for (const auto& entry : log_events)
+            if (entry == event) ++count;
+        return count;
     }
 };
 
@@ -568,6 +580,221 @@ void test_eligibility_parent_invalidation_and_same_parent(mp_test::Runner& test,
     pump_once(rig, 3000, same_parent);
     MP_EQ(test, rig.commands.size(), 1u);
     MP_CHECK(test, rig.commands.front().kind == SubmissionRpcKind::submit_block);
+}
+
+void test_eligibility_retry_context_and_deduplication(mp_test::Runner& test,
+                                                       const FixtureData& fixture) {
+    SubmitSetup setup(fixture);
+    BlockLifecycleLimits limits;
+    limits.eligibility_retry_ms = 10;
+    ControllerRig rig;
+    rig.init(*setup.registry, true, limits);
+    MP_CHECK(test, rig.controller->admit_candidate(
+        *setup.receipt, setup.built, setup.chain, 2000,
+        std::optional<Hash32>{setup.expected_hash}).status ==
+        CandidateLedgerStatus::admitted);
+
+    FreshChainState stale = setup.chain;
+    stale.tip_height = setup.height + 1;
+    stale.top_hash.fill(0x11);
+    pump_once(rig, 2001, stale);
+    auto metrics = rig.controller->metrics();
+    MP_EQ(test, metrics.cumulative.eligibility_failures, 1u);
+    MP_EQ(test, metrics.current.current_eligibility_failures, 1u);
+    MP_CHECK(test, format_block_lifecycle_metrics(metrics).find(
+                       "\"current_eligibility_failures\":1") != std::string::npos);
+    MP_EQ(test, rig.count_logs("candidate_eligibility_failed"), 1u);
+    // Failed candidates wake on chain/authority changes, not the retry timer.
+    MP_CHECK(test, rig.controller->next_wake_ms(2001) > 2011u);
+
+    // Repeated polls under the same context are suppressed entirely.
+    for (std::uint64_t now = 2011; now <= 2201; now += 10) {
+        pump_once(rig, now, stale);
+        MP_CHECK(test, rig.commands.empty());
+        MP_EQ(test, rig.controller->metrics().cumulative.eligibility_failures, 1u);
+        MP_EQ(test, rig.count_logs("candidate_eligibility_failed"), 1u);
+    }
+
+    // A changed chain context is re-evaluated once, but the same failure
+    // reason stays part of the same episode (no counter or log growth).
+    FreshChainState stale2 = stale;
+    stale2.tip_height = setup.height + 2;
+    stale2.top_hash.fill(0x22);
+    pump_once(rig, 2300, stale2);
+    MP_CHECK(test, rig.commands.empty());
+    metrics = rig.controller->metrics();
+    MP_EQ(test, metrics.cumulative.eligibility_failures, 1u);
+    MP_EQ(test, rig.count_logs("candidate_eligibility_failed"), 1u);
+    MP_CHECK(test, rig.controller->snapshots()[0].last_eligibility_failure ==
+                       "incompatible_parent");
+    MP_CHECK(test, rig.controller->next_wake_ms(2300) > 2310u);
+
+    // A different failure reason starts a new counted/logged episode.
+    FreshChainState unknown = setup.chain;
+    unknown.tip_known = false;
+    unknown.tip_authorized = false;
+    pump_once(rig, 2400, unknown);
+    MP_CHECK(test, rig.commands.empty());
+    metrics = rig.controller->metrics();
+    MP_EQ(test, metrics.cumulative.eligibility_failures, 2u);
+    MP_EQ(test, rig.count_logs("candidate_eligibility_failed"), 2u);
+    MP_CHECK(test, rig.controller->snapshots()[0].last_eligibility_failure ==
+                       "tip_unknown");
+    pump_once(rig, 2500, unknown);
+    MP_EQ(test, rig.controller->metrics().cumulative.eligibility_failures, 2u);
+    MP_EQ(test, rig.count_logs("candidate_eligibility_failed"), 2u);
+
+    // Recovering to the original parent submits the retained candidate.
+    pump_once(rig, 2600, setup.chain);
+    MP_EQ(test, rig.commands.size(), 1u);
+    MP_CHECK(test, rig.commands.front().kind == SubmissionRpcKind::submit_block);
+    MP_EQ(test, rig.controller->metrics().current.current_eligibility_failures, 0u);
+}
+
+// MP-REL-002R1 (A1): daemon status generations and rolling authority
+// deadlines refresh on every poll of an unchanged tip. They must not trigger
+// eligibility re-evaluation, while authority expiry and renewal still do.
+void test_eligibility_unchanged_tip_refresh_and_authority_expiry(
+    mp_test::Runner& test, const FixtureData& fixture) {
+    SubmitSetup setup(fixture);
+    BlockLifecycleLimits limits;
+    limits.eligibility_retry_ms = 10;
+    ControllerRig rig;
+    rig.init(*setup.registry, true, limits);
+    MP_CHECK(test, rig.controller->admit_candidate(
+        *setup.receipt, setup.built, setup.chain, 2000,
+        std::optional<Hash32>{setup.expected_hash}).status ==
+        CandidateLedgerStatus::admitted);
+
+    FreshChainState stale = setup.chain;
+    stale.tip_height = setup.height + 1;
+    stale.top_hash.fill(0x11);
+    stale.tip_deadline_ms = 3000;
+    stale.daemon_generation = 2;
+    pump_once(rig, 2001, stale);
+    MP_EQ(test, rig.controller->metrics().cumulative.eligibility_evaluations, 1u);
+    MP_EQ(test, rig.controller->metrics().cumulative.eligibility_failures, 1u);
+    // The only wake for a failed candidate is its authority lease deadline.
+    MP_EQ(test, rig.controller->next_wake_ms(2001), 3000u);
+
+    FreshChainState refreshed = stale;
+    for (std::uint64_t i = 1; i <= 5; ++i) {
+        refreshed.daemon_generation = 2 + i;
+        refreshed.tip_deadline_ms = 3000 + 100 * i;
+        refreshed.observed_ms = 2001 + 100 * i;
+        pump_once(rig, 2001 + 100 * i, refreshed);
+        MP_CHECK(test, rig.commands.empty());
+        MP_EQ(test, rig.controller->metrics().cumulative.eligibility_evaluations, 1u);
+        MP_EQ(test, rig.controller->metrics().cumulative.eligibility_failures, 1u);
+        MP_EQ(test, rig.count_logs("candidate_eligibility_failed"), 1u);
+    }
+    // The wake follows the refreshed lease deadline.
+    MP_EQ(test, rig.controller->next_wake_ms(2501), 3500u);
+
+    // Authority expires on the unchanged tip: a genuine context transition.
+    pump_once(rig, 3500, refreshed);
+    MP_CHECK(test, rig.commands.empty());
+    MP_EQ(test, rig.controller->metrics().cumulative.eligibility_evaluations, 2u);
+    MP_EQ(test, rig.controller->metrics().cumulative.eligibility_failures, 2u);
+    MP_CHECK(test, rig.controller->snapshots()[0].last_eligibility_failure ==
+                       "tip_authority_expired");
+    MP_CHECK(test, rig.controller->next_wake_ms(3500) > 3510u);
+    pump_once(rig, 3600, refreshed);
+    MP_EQ(test, rig.controller->metrics().cumulative.eligibility_evaluations, 2u);
+
+    // Authority renewed for the same tip: re-evaluated once and the original
+    // failure reason starts a new episode (reason transition).
+    FreshChainState renewed = refreshed;
+    renewed.tip_deadline_ms = 9000;
+    renewed.daemon_generation = 20;
+    pump_once(rig, 3700, renewed);
+    MP_EQ(test, rig.controller->metrics().cumulative.eligibility_evaluations, 3u);
+    MP_EQ(test, rig.controller->metrics().cumulative.eligibility_failures, 3u);
+    MP_CHECK(test, rig.controller->snapshots()[0].last_eligibility_failure ==
+                       "incompatible_parent");
+    renewed.daemon_generation = 21;
+    renewed.tip_deadline_ms = 9100;
+    pump_once(rig, 3800, renewed);
+    MP_EQ(test, rig.controller->metrics().cumulative.eligibility_evaluations, 3u);
+    MP_EQ(test, rig.count_logs("candidate_eligibility_failed"), 3u);
+
+    // A same-tip refresh of the original parent still submits (no lost
+    // candidate): the context differs from the failed one.
+    FreshChainState good = setup.chain;
+    good.daemon_generation = 30;
+    pump_once(rig, 3900, good);
+    MP_EQ(test, rig.commands.size(), 1u);
+    MP_CHECK(test, rig.commands.front().kind == SubmissionRpcKind::submit_block);
+}
+
+// MP-REL-002R1 (A3/A4): pending deferrals versus genuine failures, and gauge
+// clearance on stale archival without discarding a recoverable candidate.
+void test_eligibility_gauge_classification_and_archival(
+    mp_test::Runner& test, const FixtureData& fixture) {
+    SubmitSetup setup(fixture);
+    BlockLifecycleLimits limits;
+    limits.eligibility_retry_ms = 10;
+    ControllerRig rig;
+    rig.init(*setup.registry, true, limits);
+    MP_CHECK(test, rig.controller->admit_candidate(
+        *setup.receipt, setup.built, setup.chain, 2000,
+        std::optional<Hash32>{setup.expected_hash}).status ==
+        CandidateLedgerStatus::admitted);
+
+    // Same parent but an inconsistent (zero) network difficulty is genuine.
+    FreshChainState inconsistent = setup.chain;
+    inconsistent.next_difficulty = UInt128{};
+    pump_once(rig, 2001, inconsistent);
+    auto metrics = rig.controller->metrics();
+    MP_EQ(test, metrics.current.current_eligibility_failures, 1u);
+    MP_EQ(test, metrics.current.genuine_eligibility_failures, 1u);
+    MP_CHECK(test, rig.controller->snapshots()[0].last_eligibility_failure ==
+                       "network_difficulty_mismatch");
+    MP_CHECK(test, format_block_lifecycle_metrics(metrics).find(
+                       "\"genuine_eligibility_failures\":1") != std::string::npos);
+
+    // An incompatible parent is a normal pending deferral.
+    FreshChainState stale = setup.chain;
+    stale.tip_height = setup.height + 1;
+    stale.top_hash.fill(0x11);
+    pump_once(rig, 2100, stale);
+    metrics = rig.controller->metrics();
+    MP_EQ(test, metrics.current.current_eligibility_failures, 1u);
+    MP_EQ(test, metrics.current.genuine_eligibility_failures, 0u);
+
+    // Far beyond the stale depth but without tip authority: retained so a
+    // reorganization can still recover it.
+    FreshChainState far_unauthorized = setup.chain;
+    far_unauthorized.tip_height = setup.height + limits.stale_candidate_depth + 2;
+    far_unauthorized.top_hash.fill(0x22);
+    far_unauthorized.tip_authorized = false;
+    pump_once(rig, 2200, far_unauthorized);
+    metrics = rig.controller->metrics();
+    MP_EQ(test, metrics.current.total_candidates, 1u);
+    MP_EQ(test, metrics.current.current_eligibility_failures, 1u);
+    MP_EQ(test, metrics.current.genuine_eligibility_failures, 0u);
+    MP_CHECK(test, rig.controller->snapshots()[0].last_eligibility_failure ==
+                       "tip_not_authorized");
+
+    // Just inside the depth with authority: still retained.
+    FreshChainState at_depth = far_unauthorized;
+    at_depth.tip_authorized = true;
+    at_depth.tip_height = setup.height + limits.stale_candidate_depth;
+    pump_once(rig, 2300, at_depth);
+    MP_EQ(test, rig.controller->metrics().current.total_candidates, 1u);
+
+    // Authoritatively obsolete: archived, and the live gauge clears while the
+    // cumulative episode count remains.
+    FreshChainState obsolete = at_depth;
+    obsolete.tip_height = setup.height + limits.stale_candidate_depth + 1;
+    pump_once(rig, 2400, obsolete);
+    metrics = rig.controller->metrics();
+    MP_EQ(test, metrics.current.total_candidates, 0u);
+    MP_EQ(test, metrics.current.archived_summaries, 1u);
+    MP_EQ(test, metrics.current.current_eligibility_failures, 0u);
+    MP_EQ(test, metrics.current.genuine_eligibility_failures, 0u);
+    MP_CHECK(test, metrics.cumulative.eligibility_failures >= 3u);
+    MP_CHECK(test, rig.commands.empty());
 }
 
 void test_submission_outcomes_and_duplicate_suppression(mp_test::Runner& test,
@@ -2192,6 +2419,9 @@ int main(int argc, char** argv) {
         test_candidate_authority_and_duplicates(test, fixture);
         test_alternative_proofs_share_block_identity(test, fixture);
         test_eligibility_parent_invalidation_and_same_parent(test, fixture);
+        test_eligibility_retry_context_and_deduplication(test, fixture);
+        test_eligibility_unchanged_tip_refresh_and_authority_expiry(test, fixture);
+        test_eligibility_gauge_classification_and_archival(test, fixture);
         test_submission_outcomes_and_duplicate_suppression(test, fixture);
         test_confirmation_maturity_and_reorganizations(test, fixture);
         test_reconciliation_faults_and_contradictions(test, fixture);

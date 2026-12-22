@@ -248,8 +248,8 @@ MP-005 adds a distinct operator-facing `BlockLifecycleMetrics` model
 `eligibility_failures`, reconciliation queries/absences/timeouts/contradictions,
 capacity/saturation counters) and current state/storage gauges (per-state
 candidate counts, pending reconciliation/submissions/unknown outcomes,
-reconciliation work, dedup identities, serialized block bytes,
-storage_saturated, mining_paused). It is always labeled
+current eligibility failures, reconciliation work, dedup identities, serialized
+block bytes, storage_saturated, mining_paused). It is always labeled
 `measurement:"mock_block_lifecycle", mock:true` and never reports simulated
 blocks as mined mainnet blocks. Future MP-008/MP-009 consume this model without
 coupling the pool to a CLI/UI.

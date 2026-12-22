@@ -786,6 +786,12 @@ void test_parent_invalidation_between_verification_and_submission(
         [node](const MockRpcRequest& req) { return node->handle(req); });
     ServerConfig server_config = base_server_config(expected);
     server_config.mock_rpc_port = rpc->port();
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto snapshot_path =
+        std::filesystem::temp_directory_path() /
+        ("mp-rel-002-eligibility-" + std::to_string(stamp) + ".json");
+    server_config.telemetry_snapshot_path = snapshot_path.string();
+    server_config.telemetry_snapshot_interval_ms = 100;
     std::atomic<bool> allow_submission{false};
     ServerTestHooks hooks;
     hooks.allow_submission_scheduling = [&allow_submission] {
@@ -813,8 +819,28 @@ void test_parent_invalidation_between_verification_and_submission(
     harness.stop();
     const auto lifecycle = harness.lifecycle();
     MP_EQ(test, node->submit_requests(), 0u);
-    MP_CHECK(test, lifecycle.cumulative.eligibility_failures >= 1u);
+    MP_EQ(test, lifecycle.cumulative.eligibility_failures, 1u);
+    MP_EQ(test, lifecycle.current.current_eligibility_failures, 1u);
+    MP_EQ(test, lifecycle.current.genuine_eligibility_failures, 0u);
+    // Unchanged-tip daemon status refreshes (rolling generation/deadline) must
+    // not re-evaluate the failed candidate; one evaluation, plus at most one
+    // for a genuine authority-lease transition, is expected.
+    MP_CHECK(test, lifecycle.cumulative.eligibility_evaluations >= 1u &&
+                       lifecycle.cumulative.eligibility_evaluations <= 2u);
+    MP_EQ(test, harness.count_log("\"event\":\"candidate_eligibility_failed\""), 1u);
     MP_EQ(test, lifecycle.cumulative.submission_attempts, 0u);
+    PoolTelemetrySnapshot snapshot;
+    {
+        std::ifstream input(snapshot_path, std::ios::binary);
+        std::string text((std::istreambuf_iterator<char>(input)),
+                         std::istreambuf_iterator<char>());
+        std::string parse_error;
+        MP_CHECK(test, !text.empty() &&
+                           parse_pool_telemetry_json(text, snapshot, parse_error));
+    }
+    MP_CHECK(test, snapshot.blocks.current_eligibility_failures ==
+                       std::optional<std::uint64_t>{1u});
+    MP_EQ(test, snapshot.blocks.eligibility_failures, 1u);
     MP_EQ(test, lifecycle.cumulative.daemon_accepted, 0u);
     auto snaps = harness.snapshots();
     MP_EQ(test, snaps.size(), 1u);
@@ -823,6 +849,8 @@ void test_parent_invalidation_between_verification_and_submission(
         MP_CHECK(test, snaps[0].eligibility_failed);
         MP_CHECK(test, snaps[0].last_eligibility_failure == "incompatible_parent");
     }
+    std::error_code remove_error;
+    std::filesystem::remove(snapshot_path, remove_error);
     rpc->stop();
     rpc.reset();
 }

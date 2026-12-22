@@ -3558,6 +3558,10 @@ struct Server::Impl {
         b.duplicate_candidates = lifecycle.cumulative.duplicate_candidates;
         b.alternative_proofs = lifecycle.cumulative.alternative_proofs;
         b.eligibility_failures = lifecycle.cumulative.eligibility_failures;
+        b.current_eligibility_failures =
+            lifecycle.current.current_eligibility_failures;
+        b.genuine_eligibility_failures =
+            lifecycle.current.genuine_eligibility_failures;
         b.reconciliation_errors = lifecycle.cumulative.reconciliation_errors;
         b.unresolved_reconciliation_failures =
             lifecycle.current.unresolved_reconciliation_failures;

@@ -357,8 +357,12 @@ std::string format_pool_telemetry_json(const PoolTelemetrySnapshot& s) {
         << ",\"orphaned_blocks\":" << s.blocks.orphaned_blocks
         << ",\"duplicate_candidates\":" << s.blocks.duplicate_candidates
         << ",\"alternative_proofs\":" << s.blocks.alternative_proofs
-        << ",\"eligibility_failures\":" << s.blocks.eligibility_failures
-        << ",\"reconciliation_errors\":" << s.blocks.reconciliation_errors;
+        << ",\"eligibility_failures\":" << s.blocks.eligibility_failures;
+    write_optional_u64(out, "current_eligibility_failures",
+                       s.blocks.current_eligibility_failures);
+    write_optional_u64(out, "genuine_eligibility_failures",
+                       s.blocks.genuine_eligibility_failures);
+    out << ",\"reconciliation_errors\":" << s.blocks.reconciliation_errors;
     write_optional_u64(out, "unresolved_reconciliation_failures",
                        s.blocks.unresolved_reconciliation_failures);
     write_optional_u64(out, "genuine_reconciliation_failures",
@@ -720,6 +724,10 @@ bool parse_pool_telemetry_json(std::string_view json,
         b.duplicate_candidates = r.u64(blocks, "duplicate_candidates");
         b.alternative_proofs = r.u64(blocks, "alternative_proofs");
         b.eligibility_failures = r.u64(blocks, "eligibility_failures");
+        b.current_eligibility_failures = read_optional_u64(
+            blocks, "current_eligibility_failures", r.ok, error);
+        b.genuine_eligibility_failures = read_optional_u64(
+            blocks, "genuine_eligibility_failures", r.ok, error);
         b.reconciliation_errors = r.u64(blocks, "reconciliation_errors");
         b.unresolved_reconciliation_failures = read_optional_u64(
             blocks, "unresolved_reconciliation_failures", r.ok, error);

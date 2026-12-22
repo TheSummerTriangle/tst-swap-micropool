@@ -43,6 +43,63 @@ testnet/fakechain daemon only; see the final section and
 - Read-only mock RPC behavior remains functional on `/json_rpc`; ordinary
   daemon-shaped service tests prove zero submitblock calls reach `/json_rpc`.
 
+## Eligibility retry and failure-episode accounting
+
+A failed fresh-chain eligibility check moves the candidate to
+`awaiting_eligibility` and records the failure reason. Failed candidates are not
+polled on `eligibility_retry_ms`: re-evaluation is gated by a chain/authority
+context: tip known/authorized/synchronized, whether the tip authority is
+currently valid (`authoritative`, which captures lease expiry), tip height/hash,
+next difficulty and the owner authority generation. Daemon status generations
+and rolling authority-lease deadlines are deliberately **not** part of the
+context: an unchanged-tip refresh (every `tip_poll_interval_ms`) cannot alter
+eligibility, so it produces no re-evaluation. A genuine transition does: a tip
+or difficulty change, authority withdrawal, or authority expiry (the
+controller wakes at the lease deadline of a failed candidate so expiry is
+detected even with an unchanged tip) and renewal. An unchanged context produces
+no re-evaluation and no timed wake; a changed context re-evaluates once.
+Changes to the current template alone are not an eligibility context change.
+`cumulative.eligibility_evaluations` counts evaluations, so re-evaluation
+activity is distinguishable from deduplicated failure episodes.
+
+`cumulative.eligibility_failures` and the `candidate_eligibility_failed` event
+record one failure episode. An episode is a run of consecutive evaluations of
+one candidate that return the **same reason**:
+
+- The first failure, and any failure after eligibility success, starts an
+  episode.
+- A change of reason starts a new episode, including a return to an earlier
+  reason. A candidate that alternates `incompatible_parent` and
+  `tip_authority_expired` (for example across repeated authority lease
+  expiry/renewal) therefore counts one episode per transition, not one per
+  candidate/reason pair.
+- A re-evaluation on a changed context that returns the same reason updates the
+  stored context without incrementing the counter or repeating the event.
+- Counters are per process lifetime. After restart a recovered candidate that
+  was persisted as `eligibility_failed` has no known context, is re-evaluated
+  exactly once on the first tick, and that evaluation counts as one new episode
+  in the new process; later unchanged-tip polls add nothing. The recovered
+  failure is visible in the live gauge immediately, before that evaluation.
+
+Eligibility success clears the failure state.
+Reorganization recovery remains intact: when the original parent becomes
+authoritative again, its changed context permits submission. Stale-candidate
+retention and `abandoned_stale` archival rules are unchanged.
+
+`current_gauges.current_eligibility_failures` counts candidates currently
+blocked on eligibility; `current_gauges.genuine_eligibility_failures` is the
+subset that is not a normal deferral. Normal deferrals are chain/authority
+states that resolve on their own or by stale archival: `tip_unknown`,
+`tip_not_authorized`, `tip_authority_expired`, `tip_height_zero`,
+`unknown_parent` and `incompatible_parent`. Everything else is genuine and
+fails closed: candidate integrity errors, `unapproved_mock_fixture`,
+`approved_fixture_height_mismatch` and `network_difficulty_mismatch` (a
+same-parent difficulty inconsistency). A lost-race candidate with an
+incompatible parent is retained until it is more than `stale_candidate_depth`
+(16) blocks behind an authoritative tip, so its pending deferral can persist
+for that many blocks; it clears the gauge when archived. The cumulative counter
+is historical and remains available for diagnostics.
+
 ## Transmission authorization at the actual write boundary
 
 Submission eligibility is not trusted indefinitely from admission time. Each

@@ -1041,12 +1041,42 @@ ReconciliationView reconciliation_view(const PoolTelemetrySnapshot& s) {
     return v;
 }
 
+// Eligibility presentation split. Live snapshots carry the current gauge; the
+// optional genuine subset (integrity, fixture/configuration or difficulty
+// inconsistency) is red and the remainder are normal chain/authority
+// deferrals shown as pending (yellow). Snapshots without the genuine subset
+// treat every current record as pending; historical cumulative failures stay
+// in `N`; legacy snapshots without the gauge keep their cumulative red
+// fallback.
+struct EligibilityView {
+    bool live = false;
+    std::uint64_t pending = 0;
+    std::uint64_t genuine = 0;
+    std::uint64_t legacy_failures = 0;
+    std::uint64_t current() const { return pending + genuine; }
+};
+
+EligibilityView eligibility_view(const PoolTelemetrySnapshot& s) {
+    EligibilityView v;
+    if (s.blocks.current_eligibility_failures) {
+        v.live = true;
+        const std::uint64_t current = *s.blocks.current_eligibility_failures;
+        v.genuine = std::min(s.blocks.genuine_eligibility_failures.value_or(0u),
+                             current);
+        v.pending = current - v.genuine;
+    } else {
+        v.legacy_failures = s.blocks.eligibility_failures;
+    }
+    return v;
+}
+
 Block home_block(const PoolTelemetrySnapshot& s, const Options& o,
                  const RenderState& state, bool diagnostics) {
     (void)diagnostics;
     const RuntimeConditions conditions = runtime_conditions(s, o.unicode);
     const bool detailed = !o.compact;
     const ReconciliationView recon = reconciliation_view(s);
+    const EligibilityView eligibility = eligibility_view(s);
 
     std::string state_text;
     std::string_view state_rgb = c_text;
@@ -1267,8 +1297,12 @@ Block home_block(const PoolTelemetrySnapshot& s, const Options& o,
     if (recon.legacy_errors)
         warn("Warning", fmt_uint(recon.legacy_errors) +
                             " unresolved reconciliation errors", c_red);
-    if (s.blocks.eligibility_failures)
-        warn("Warning", fmt_uint(s.blocks.eligibility_failures) + " eligibility failures", c_red);
+    if (eligibility.pending)
+        warn("Eligibility", fmt_uint(eligibility.pending) + " pending", c_yellow);
+    const std::uint64_t eligibility_failures =
+        eligibility.genuine + eligibility.legacy_failures;
+    if (eligibility_failures)
+        warn("Warning", fmt_uint(eligibility_failures) + " eligibility failures", c_red);
     for (auto& row : warnings.take()) out.push_back(std::move(row));
     out.push_back(rule_line("", c_surface, std::clamp(o.width, 20u, 200u), o.unicode));
     return out;
@@ -1470,8 +1504,13 @@ Block panel_blocks(const PoolTelemetrySnapshot& s, const Options& o,
     if (recon.legacy_errors > 0)
         p.field("Warning", fmt_uint(recon.legacy_errors) +
                                " unresolved reconciliation errors", c_red);
-    if (s.blocks.eligibility_failures > 0)
-        p.field("Warning", fmt_uint(s.blocks.eligibility_failures) +
+    const EligibilityView eligibility = eligibility_view(s);
+    if (eligibility.pending > 0)
+        p.field("Eligibility", fmt_uint(eligibility.pending) + " pending", c_yellow);
+    const std::uint64_t eligibility_failures =
+        eligibility.genuine + eligibility.legacy_failures;
+    if (eligibility_failures > 0)
+        p.field("Warning", fmt_uint(eligibility_failures) +
                                " eligibility failures", c_red);
     if (detailed) {
         p.field("Candidates", fmt_uint(s.blocks.candidates_discovered) +
@@ -1713,8 +1752,17 @@ Block panel_network(const PoolTelemetrySnapshot& s, const Options& o) {
                 recon.genuine ? c_red : c_overlay);
         p.field("Reconcile errors", fmt_uint(s.blocks.reconciliation_errors),
                 c_overlay);
+        const EligibilityView eligibility = eligibility_view(s);
+        // Cumulative episodes are history once the live gauge is present.
         p.field("Eligibility failures", fmt_uint(s.blocks.eligibility_failures),
-                s.blocks.eligibility_failures ? c_red : c_overlay);
+                s.blocks.eligibility_failures && !eligibility.live ? c_red
+                                                                    : c_overlay);
+        if (eligibility.live) {
+            p.field("Eligibility pending", fmt_uint(eligibility.pending),
+                    eligibility.pending ? c_yellow : c_overlay);
+            p.field("Eligibility errors", fmt_uint(eligibility.genuine),
+                    eligibility.genuine ? c_red : c_overlay);
+        }
         std::string reasons;
         for (const auto& block : s.blocks.candidates) {
             if (!block.eligibility_failed ||
@@ -1727,7 +1775,8 @@ Block panel_network(const PoolTelemetrySnapshot& s, const Options& o) {
             reasons += block.last_eligibility_failure;
         }
         if (!reasons.empty())
-            p.field("Failure reasons", reasons, c_red);
+            p.field("Failure reasons", reasons,
+                    eligibility.live && eligibility.genuine == 0 ? c_yellow : c_red);
     }
     if (detailed) {
         const auto reward = block_reward_xwp(s);

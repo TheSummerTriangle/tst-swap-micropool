@@ -7,7 +7,7 @@ pool for Swap (XWP), designed to pair with TST Swap Miner. This
 release-signed and accompanied by the open qualification gates recorded in
 [RELEASE-GATES.md](RELEASE-GATES.md).
 
-Mainnet mining needs your own synchronized Swap node; see [Set up your Swap node](https://github.com/TheSummerTriangle/tst-swap-micropool/blob/main/docs/NODE-SETUP.md).
+Mainnet mining needs your own synchronized Swap node; see [Set up your Swap node](NODE-SETUP.md).
 
 ## Downloads
 

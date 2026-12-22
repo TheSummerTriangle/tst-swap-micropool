@@ -33,12 +33,12 @@ None of these is closed by packaging, by the five-minute mainnet observation or 
 - Physical mining qualification (the five-minute mainnet observation exists but is not a qualification).
 - Release signing: the packages are unsigned and no signing key exists.
 
-This list is the last recorded position, taken from the most recent dated entries in the [qualification history](https://github.com/TheSummerTriangle/tst-swap-micropool/blob/main/docs/QUALIFICATION-HISTORY.md). Where the two ever differ, the history is the record.
+This list is the last recorded position, taken from the most recent dated entries in the [qualification history](QUALIFICATION-HISTORY.md). Where the two ever differ, the history is the record.
 
 ## Where to read more
 
 | | |
 |---|---|
-| [Qualification history](https://github.com/TheSummerTriangle/tst-swap-micropool/blob/main/docs/QUALIFICATION-HISTORY.md) | Every gate update, oldest first, with the evidence each one cites |
+| [Qualification history](QUALIFICATION-HISTORY.md) | Every gate update, oldest first, with the evidence each one cites |
 | [Release notes](RELEASE-NOTES-0.1.0.md) | Highlights, the measured comparison and the known limitations |
 | [Distribution](DISTRIBUTION.md#windows-portability-status-and-remaining-blockers) | The package contract and the Windows blockers |

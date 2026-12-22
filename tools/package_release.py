@@ -42,6 +42,9 @@ PACKAGE_DOCS = (
     "docs/MAINNET-DEPLOYMENT.md",
     "docs/SERVER-CONFIGURATION.md",
     "docs/RELEASE-GATES.md",
+    "docs/QUALIFICATION-HISTORY.md",
+    "docs/NODE-SETUP.md",
+    "docs/TROUBLESHOOTING.md",
     "docs/LICENSE-AUDIT.md",
     "docs/RELEASE-NOTES-0.1.0.md",
 )

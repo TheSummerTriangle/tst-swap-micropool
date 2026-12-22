@@ -328,7 +328,7 @@ the final confirmation writes nothing. See
   server shutdown plus the final stopped snapshot.
 - Normal CI runs the complete existing suite plus these tests. No benchmark
   campaign, sanitizer matrix or endurance run is part of these checks.
-- Generated previews: [Console previews](MP-009-CONSOLE-PREVIEWS.md)
+- Generated previews: [Console previews](https://github.com/TheSummerTriangle/tst-swap-micropool/blob/main/docs/MP-009-CONSOLE-PREVIEWS.md)
   and `docs/previews/mp009/` (ANSI `.ansi` and ASCII/colorless `.txt` at
   40/60/80/100 columns, plus setup screens).
 

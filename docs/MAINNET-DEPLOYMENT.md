@@ -5,7 +5,7 @@ How to run TST Swap MicroPool as a **personal, self-hosted solo pool** on the re
 It is not a public pool: there is no account, payout engine, developer fee or cloud service, and it only ever needs your **public** receiving address, never a private key or seed.
 
 > [!IMPORTANT]
-> Mainnet mode needs your own **synchronized Swap node** on the same computer. Follow [Set up your Swap node](https://github.com/TheSummerTriangle/tst-swap-micropool/blob/main/docs/NODE-SETUP.md) first.
+> Mainnet mode needs your own **synchronized Swap node** on the same computer. Follow [Set up your Swap node](NODE-SETUP.md) first.
 > This is an Early Access preview: seven-day endurance, restart and failure drills, and physical power-loss testing are still open ([Release gates](RELEASE-GATES.md)). Watch it; do not leave it unattended.
 
 ## Before you start
@@ -139,7 +139,7 @@ To watch a running pool, open the read-only console against the snapshot file. Q
 
 Confirm that the mode reads `MAINNET`, the node state is `ready`, observed and expected network are both `mainnet`, `nettype_mismatches` is zero, storage is healthy and `Mining pause` is clear.
 
-Then point your miner at the pool's `host:port` ([Connect TST Swap Miner](https://github.com/TheSummerTriangle/tst-swap-micropool/blob/main/docs/NODE-SETUP.md#5-connect-tst-swap-miner)). When you find a block, the node's acceptance is only the first step: the pool then follows the chain to confirm it and to see it mature. Do not resubmit a block or edit its records by hand.
+Then point your miner at the pool's `host:port` ([Connect TST Swap Miner](NODE-SETUP.md#5-connect-tst-swap-miner)). When you find a block, the node's acceptance is only the first step: the pool then follows the chain to confirm it and to see it mature. Do not resubmit a block or edit its records by hand.
 
 ## Back up and upgrade
 

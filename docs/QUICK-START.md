@@ -6,7 +6,7 @@ On Windows, use `tst-swap-micropool.cmd` in place of `./tst-swap-micropool`.
 
 > [!IMPORTANT]
 > **Mining Swap mainnet needs your own Swap node, running and fully synchronized, on this computer.** MicroPool takes its work from the node and submits found blocks to it.
-> Set it up first: **[Set up your Swap node](https://github.com/TheSummerTriangle/tst-swap-micropool/blob/main/docs/NODE-SETUP.md)**. To look around without a node, choose **Mock** in step 1.
+> Set it up first: **[Set up your Swap node](NODE-SETUP.md)**. To look around without a node, choose **Mock** in step 1.
 
 ## 1. Create a configuration
 
@@ -53,13 +53,13 @@ A separate, read-only monitor can watch a running pool: `./tst-swap-micropool mo
 
 In the miner's setup enter the pool's `host:port`, such as `127.0.0.1:14650`, and a worker name such as `rig1` as the login.
 The pool pays to the address in its own configuration, so the miner does not need your address.
-For a miner on another computer, the pool must listen on your private network address: see [Connect TST Swap Miner](https://github.com/TheSummerTriangle/tst-swap-micropool/blob/main/docs/NODE-SETUP.md#5-connect-tst-swap-miner).
+For a miner on another computer, the pool must listen on your private network address: see [Connect TST Swap Miner](NODE-SETUP.md#5-connect-tst-swap-miner).
 Full miner steps: [TST Swap Miner's MicroPool guide](https://github.com/TheSummerTriangle/tst-swap-miner/blob/main/docs/MICROPOOL.md#connect-the-miner).
 
 ## If something goes wrong
 
 - **Errors on start.** Configuration problems print a message and exit with code `2` before any miner connects. `./tst-swap-micropool server --help` lists every option; see [Server configuration](SERVER-CONFIGURATION.md).
 - **Mock mode cannot find sample data.** Keep the `fixtures/` folder beside the program files.
-- **No work for miners, or "mainnet refused".** Almost always the node: it is not synchronized, not running or not on the expected port. See [Troubleshooting](https://github.com/TheSummerTriangle/tst-swap-micropool/blob/main/docs/TROUBLESHOOTING.md).
+- **No work for miners, or "mainnet refused".** Almost always the node: it is not synchronized, not running or not on the expected port. See [Troubleshooting](TROUBLESHOOTING.md).
 
 Before a mainnet cutover read [Mainnet deployment](MAINNET-DEPLOYMENT.md), and never run two pools against the same node. This is an Early Access preview, not a production qualification; see [Release gates](RELEASE-GATES.md).

@@ -77,4 +77,4 @@ For contributors and reviewers.
 
 ## Maintainer records
 
-How this repository's front page and release were prepared. These are not user documentation: [presentation notes](showcase-001/README.md), [asset notes](assets/showcase/README.md) and the historical [publication plan](PUBLICATION-PLAN.md).
+How this repository's front page and release were prepared. These are not user documentation: [presentation notes](showcase-001/README.md), [asset notes](assets/showcase/README.md) and the historical [publication plan](archive/PUBLICATION-PLAN.md).

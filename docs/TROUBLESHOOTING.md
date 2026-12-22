@@ -30,7 +30,7 @@ Most mainnet problems are node problems. Setup steps are in [Set up your Swap no
 | Node refused as remote | MicroPool talks only to a node on the same computer, at a literal IPv4 loopback address. |
 | The node stops, or its sync never ends | Check free disk space first. The blockchain is about 49 GB and grows ([Storage](NODE-SETUP.md#storage-and-sync-time)). |
 | Found blocks are not submitted | Block submission is off. Rerun setup and answer `Y`, or set `live_submit_blocks` to `true`. |
-| A found block shows an unknown outcome | The pool never resubmits blindly. Leave it: it reconciles against the node's chain. Keep the database and logs, and see [Block submission](BLOCK-SUBMISSION.md). |
+| A found block shows an unknown outcome | The pool never resubmits blindly. Leave it: it reconciles against the node's chain. Keep the database and logs, and see [Block submission](https://github.com/TheSummerTriangle/tst-swap-micropool/blob/main/docs/BLOCK-SUBMISSION.md). |
 
 ## Miners
 
@@ -63,4 +63,4 @@ Most mainnet problems are node problems. Setup steps are in [Set up your Swap no
 ## Getting help
 
 Open an [issue](https://github.com/TheSummerTriangle/tst-swap-micropool/issues) with your version, operating system, the command you ran and sanitized logs.
-Never post a private key, seed words, wallet files or an unredacted node log. For a security problem, follow [SECURITY.md](../SECURITY.md) instead.
+Never post a private key, seed words, wallet files or an unredacted node log. For a security problem, follow the [security policy](https://github.com/TheSummerTriangle/tst-swap-micropool/blob/main/SECURITY.md) instead.

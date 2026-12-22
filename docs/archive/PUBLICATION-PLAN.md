@@ -79,4 +79,4 @@ Publication preparation does not close or relabel any gate:
   power-loss and operator production qualification remain open/not run.
 - Release signing remains absent; packages are unsigned.
 - Previously open protocol, persistence and performance gates remain as
-  recorded in [RELEASE-GATES.md](RELEASE-GATES.md).
+  recorded in [RELEASE-GATES.md](../RELEASE-GATES.md).

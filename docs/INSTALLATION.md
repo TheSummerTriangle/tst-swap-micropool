@@ -22,8 +22,8 @@ Each package also contains its own `SHA256SUMS` and `manifest.json`.
 |---|---|
 | **Operating system** | Linux x86_64 or Windows x64. Platform status is under [Platform support](#platform-support) |
 | **CPU** | Share verification runs on the CPU. No GPU or CUDA toolkit |
-| **Swap node (mainnet)** | Your own official Swap node, **running and fully synchronized on this computer**. Not needed for Mock mode. See [Set up your Swap node](https://github.com/TheSummerTriangle/tst-swap-micropool/blob/main/docs/NODE-SETUP.md) |
-| **Disk (mainnet)** | The node's blockchain is about **49 GB** today and grows; keep **100 GB or more free** on an SSD for it ([details](https://github.com/TheSummerTriangle/tst-swap-micropool/blob/main/docs/NODE-SETUP.md#storage-and-sync-time)). The pool's own database is small and needs a writable folder |
+| **Swap node (mainnet)** | Your own official Swap node, **running and fully synchronized on this computer**. Not needed for Mock mode. See [Set up your Swap node](NODE-SETUP.md) |
+| **Disk (mainnet)** | The node's blockchain is about **49 GB** today and grows; keep **100 GB or more free** on an SSD for it ([details](NODE-SETUP.md#storage-and-sync-time)). The pool's own database is small and needs a writable folder |
 | **Network** | Mainnet uses a fixed listening port: loopback by default, or a private home or office network address you opt in to. The mining protocol is plain TCP with no TLS or authentication, so never expose it to the internet |
 | **Also needed** | Only your public Swap receiving address. Never enter a private key, seed, wallet password or recovery phrase |
 
@@ -67,7 +67,7 @@ executables beside themselves.
 ## First run
 
 Run `setup`, then `launch`. The [Quick start](QUICK-START.md) walks through both.
-For mainnet, [set up your Swap node](https://github.com/TheSummerTriangle/tst-swap-micropool/blob/main/docs/NODE-SETUP.md) first, then read [Mainnet deployment](MAINNET-DEPLOYMENT.md).
+For mainnet, [set up your Swap node](NODE-SETUP.md) first, then read [Mainnet deployment](MAINNET-DEPLOYMENT.md).
 On Windows, use the matching `.cmd` launcher (`tst-swap-micropool.cmd setup|launch|server|monitor`).
 
 ## Update

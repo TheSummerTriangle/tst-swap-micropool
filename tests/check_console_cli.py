@@ -238,7 +238,7 @@ with tempfile.TemporaryDirectory(prefix="mp009-console-") as temp:
         raw = output.decode("utf-8", "replace")
         check(re.search(r"\x1b\[38;2;147;153;178m\d{2}:\d{2}:\d{2}\x1b\[0m  "
                         r"\x1b\[38;2;148;226;213mCONSOLE\x1b\[0m   "
-                        r"\x1b\[38;2;205;214;244mAccepted-share notifications On\x1b\[0m", raw),
+                        r"\x1b\[38;2;205;214;244mAccepted shares On\x1b\[0m", raw),
               "interactive preference event does not use the shared ANSI spans")
         text = re.sub(r"\x1b\[[0-9;]*m", "", raw)
         check(rc_monitor == 0, f"interactive monitor did not exit cleanly: {rc_monitor}")
@@ -250,7 +250,7 @@ with tempfile.TemporaryDirectory(prefix="mp009-console-") as temp:
               "internal template terminology leaked into startup output")
         check("Monitor closed; pool continues" in text, "interactive Q message missing")
         check("Blocks" in text or "Pool" in text, "interactive panel output missing")
-        check("Accepted-share notifications On" in text,
+        check("Accepted shares On" in text,
               "interactive preference toggle missing")
         check("Block history page" in text,
               "interactive block-history pagination missing")

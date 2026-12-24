@@ -89,25 +89,52 @@ clean shutdown.
 
 The renderer follows the published TST Miner Mocha 2.x conventions:
 
-- Catppuccin Mocha semantic palette (values colored by meaning: accepted green,
-  rejected red, warnings yellow, jobs/network sapphire, storage teal, headings
-  mauve, secondary labels overlay).
+- Catppuccin Mocha semantic palette shared with TST Swap Miner and documented
+  in [TST-UI-001-MOCHA-DESIGN.md](TST-UI-001-MOCHA-DESIGN.md): successful
+  outcomes and healthy states green; temporary conditions and caution yellow;
+  failures red; performance rates and estimates blue; network metrics,
+  efficiency and fan readings teal; power and energy peach; branding/event
+  categories mauve; timestamps, labels, separators and metadata overlay.
 - Aligned label/value fields and rule headers; no wide `key=value` walls.
 - 40/60/80/100/120+ width handling: all output respects `--width` / `COLUMNS` /
   terminal width. The home screen and overview panel switch to an adaptive
   double-column layout at 80 columns and above, and collapse to a single column
   on narrow terminals; values wrap without exceeding the requested width.
-- The home screen is one consolidated view with four clean groups: **Pool**
-  (uptime, connected worker count, endpoint, node synchronization,
-  persistence health), **Performance** (estimated effective pool graph rate,
-  rolling estimate, estimated network graph rate, difficulty, estimated time to
-  find, block reward, estimated gross XWP per day, current/average block effort,
-  network height), **Shares** (accepted, rejected, stale with percentage)
-  and **Blocks** (confirmed, matured, orphaned, unknown only when non-zero).
-  Reward values are green, performance estimates blue and effort values neutral
-  (`67% · avg 98%`); effort above 100% is normal and never a fault.
+- The home screen is one balanced four-group view with seven rows per upper
+  column under ordinary operation: **Pool** (`Uptime`, `Workers`, `Endpoint`,
+  `Node`, `Height`, `Difficulty`, `Persistence`) and **Performance**
+  (`Effective rate`, `Rolling rate`, `Network rate`, `Time to find`,
+  `Block reward`, `Est. gross/day`, `Block effort`). **Shares** (accepted,
+  rejected, stale with percentage) and **Blocks** (confirmed, matured, orphaned;
+  unknown only when non-zero) sit horizontally aligned beneath them; no extra
+  padding rows remain beneath `Persistence`. Reward values are green,
+  performance estimates blue and network metrics teal. `Block effort` colors
+  current and average independently: below 100% green, 100% through 200%
+  yellow, above 200% red, unknown neutral (`67% · avg 98%`). These colors
+  describe statistical mining effort, not application faults, and do not alter
+  effort calculations.
+- `Height` uses the authoritative synchronization status: green when
+  synchronized; yellow when reliably known to be at most 5 blocks behind; red
+  when reliably known to be more than 5 blocks behind; neutral when reliable
+  distance is unavailable. `target_height = 0` is green only when the
+  authoritative `synchronized` flag is true and neutral otherwise; it is never
+  treated as a behind distance. This is presentation only and never changes
+  synchronization admission, chain authority or validation.
+  The compact `N` panel balances three rows per column: **Node** (`Status`,
+  `Height`, `RPC latency`) and **Network** (`Difficulty`, `Network rate`,
+  `Time to find`). Status is green when synchronized, yellow for temporary
+  degradation/unsynchronized/unknown lag, and red for failure or substantial
+  synchronization lag; height follows the synchronization colors above.
+  RPC latency is green when healthy (`<= 5 ms`), yellow when elevated
+  (`> 5 ms` to `< 50 ms`) and red for severe delay (`>= 50 ms`). Difficulty and
+  network rate are teal, estimated time to find is blue, and unavailable or
+  supporting information is muted overlay (`N/A`). Significant `Work` staleness
+  or withheld-tip warnings remain visible as an extra yellow row; detailed `N`
+  retains reconnects, template/tip/nettype/error counters, reconciliation,
+  eligibility and effort methodology.
   The header combines the operating mode (`MOCK`, `LIVE-ISOLATED` or `MAINNET`)
-  and the current operational status.
+  and the current operational status. Geometry, widths and color roles are
+  specified in [TST-UI-001-MOCHA-DESIGN.md](TST-UI-001-MOCHA-DESIGN.md).
 - Compact mode omits redundant or permanently unavailable data, engineering
   explanations, job-broadcast counters, worker capacity limits, routine
   telemetry age, historical recovery status and template implementation
@@ -162,10 +189,10 @@ The renderer follows the published TST Miner Mocha 2.x conventions:
 
 | Key | Meaning |
 |---|---|
-| `H` | Compact four-group overview: Pool, Performance, Shares and Blocks, with mode and operational status in the header. Detailed mode adds server resources, template/telemetry detail, capacity, job counters and historical recovery information. |
+| `H` | Compact four-group overview: seven-row Pool and Performance columns over aligned Shares and Blocks, with mode and operational status in the header. Detailed mode adds server resources, template/telemetry detail, capacity, job counters and historical recovery information. |
 | `S` | Simple share totals, acceptance and stale percentages, plus a compact worker table (worker, connected duration, estimated effective rate, accepted/rejected/stale). Compact mode includes server p95 and last processing latency. Detailed mode adds duplicate/mismatch/predecessor accounting, latency samples and verification counters. Network RTT is never shown because it is not measured. |
 | `B` | Confirmed/matured/orphaned totals and a simple paginated history table (full height, status, live confirmations, time) with one navigation footer. Detailed mode adds hashes, candidate/submission counters and archival provenance. |
-| `N` | Two compact sections: Node (connection/synchronization, RPC latency and significant errors) and Network (height, difficulty, estimated network graph rate, estimated time to find). Detailed mode adds template, tip, nettype, reconnects, internal counters, reconciliation diagnostics (pending rechecks, genuine reconciliation failures, cumulative reconcile errors, eligibility failures and reasons), pending/genuine eligibility counts and rewards/effort methodology (reward source, gross-vs-matured estimate basis, current/average effort, completed rounds, effort basis and round scope). |
+| `N` | Balanced compact columns: Node (status, synchronized-height color, RPC latency with healthy/elevated/severe thresholds, significant work/error warnings) and Network (difficulty, network rate, estimated time to find). Missing values remain explicit muted `N/A`. Detailed mode adds template, tip, nettype, reconnects, internal counters, reconciliation diagnostics (pending rechecks, genuine reconciliation failures, cumulative reconcile errors, eligibility failures and reasons), pending/genuine eligibility counts and rewards/effort methodology (reward source, gross-vs-matured estimate basis, current/average effort, completed rounds, effort basis and round scope). |
 | `P` | Concise persistence health, stored/archived candidates and database size; genuine errors such as failed commits, corruption, saturation or mining pause remain prominent. Detailed mode adds schema, WAL, commit latency, nonce, queue and recovery metadata. |
 | `A` | Toggle accepted-share event notifications (off by default) |
 | `J` | Toggle new-job event notifications (off by default) |
@@ -177,14 +204,21 @@ The renderer follows the published TST Miner Mocha 2.x conventions:
 
 Rejected/stale shares, duplicate/mismatched submissions, block state changes,
 daemon state/error changes and persistence health/pause changes remain visible
-even with accepted/job notifications off. Scrolling events use Mocha's timestamp,
-eight-character label column and semantic value spans. Candidate lifecycle events
-include the height, status, shortened hash, live confirmations when positive,
-candidate age since admission when available, and retries when more than one
-submission attempt was recorded. Confirmed and matured candidates have green
-check marks. Reconciliation reversals retain their own outcome wording. Rewards
-and worker attribution are absent from the candidate telemetry. Keyboard mode is enabled only on an
-interactive TTY and restored by RAII on exit, `Q` and SIGINT/SIGTERM.
+even with accepted/job notifications off. Scrolling events use Mocha's timestamp
+in overlay, two spaces, an eight-character label column and semantic value
+spans; BLOCK lifecycle lines use a compact five-letter `BLOCK` label and two-space
+gutter so columns stay dense. Block lines align height, outcome, hash and age
+across lifecycle events, cap the visible hash at 16 hex digits plus ellipsis
+(shrinking only to fit narrow terminals), preserve exact millisecond ages below
+one second (`176ms`, `109ms`), and reserve an aligned yellow retry column when
+retries are present. Confirmed and matured outcomes include live confirmations
+without duplicate "Confirmed" wording. Candidate lifecycle events include the
+height, status, shortened hash, confirmations, candidate age since admission
+when available, and retries when more than one submission attempt was recorded.
+Confirmed and matured candidates have green check marks. Reconciliation reversals
+retain their own outcome wording. Rewards and worker attribution are absent from
+the candidate telemetry. Keyboard mode is enabled only on an interactive TTY and
+restored by RAII on exit, `Q` and SIGINT/SIGTERM.
 
 ## Telemetry model (schema v2)
 

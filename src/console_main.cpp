@@ -714,7 +714,7 @@ int main(int argc, char** argv) {
                     }
                     if (upper == 'A') {
                         options.accepted_notifications = !options.accepted_notifications;
-                        event("CONSOLE", std::string("Accepted-share notifications ") +
+                        event("CONSOLE", std::string("Accepted shares ") +
                               (options.accepted_notifications ? "On" : "Off"));
                         std::cout.flush();
                         save_preferences();
@@ -722,7 +722,7 @@ int main(int argc, char** argv) {
                     }
                     if (upper == 'J') {
                         options.job_notifications = !options.job_notifications;
-                        event("CONSOLE", std::string("Job notifications ") +
+                        event("CONSOLE", std::string("New jobs ") +
                               (options.job_notifications ? "On" : "Off"));
                         std::cout.flush();
                         save_preferences();

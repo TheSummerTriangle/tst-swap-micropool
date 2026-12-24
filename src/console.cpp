@@ -203,6 +203,108 @@ std::vector<std::string> wrap_text(std::string_view input, unsigned width, bool 
     return lines;
 }
 
+
+std::string line_text(const Line& line) {
+    std::string out;
+    for (const auto& span : line) out += span.text;
+    return out;
+}
+
+unsigned line_width(const Line& line) {
+    return static_cast<unsigned>(visible_width(line_text(line)));
+}
+
+std::vector<Line> wrap_line(const Line& line, unsigned width, bool unicode) {
+    (void)unicode;
+    if (width == 0) width = 1;
+    if (line_width(line) <= width) return {line};
+    struct Word { Line spans; };
+    std::vector<Word> words;
+    Line current;
+    const auto flush = [&] {
+        if (!current.empty()) {
+            words.push_back({std::move(current)});
+            current.clear();
+        }
+    };
+    const auto append = [&](std::string_view piece, std::string_view rgb) {
+        if (!current.empty() && current.back().rgb == rgb) current.back().text.append(piece);
+        else current.push_back({std::string(piece), rgb});
+    };
+    for (const auto& span : line) {
+        for (std::size_t i = 0; i < span.text.size();) {
+            if (span.text[i] == ' ') {
+                flush();
+                while (i < span.text.size() && span.text[i] == ' ') ++i;
+                continue;
+            }
+            const auto byte = static_cast<unsigned char>(span.text[i]);
+            std::size_t bytes = 1;
+            if ((byte & 0xe0) == 0xc0) bytes = 2;
+            else if ((byte & 0xf0) == 0xe0) bytes = 3;
+            else if ((byte & 0xf8) == 0xf0) bytes = 4;
+            if (i + bytes > span.text.size()) bytes = 1;
+            append(span.text.substr(i, bytes), span.rgb);
+            i += bytes;
+        }
+    }
+    flush();
+    if (words.empty()) return {{}};
+    std::vector<Line> rows;
+    Line row;
+    unsigned row_width = 0;
+    const auto emit_row = [&] {
+        if (!row.empty()) {
+            rows.push_back(std::move(row));
+            row.clear();
+            row_width = 0;
+        }
+    };
+    const auto append_word = [&](const Line& word) {
+        for (const auto& span : word) {
+            for (std::size_t i = 0; i < span.text.size();) {
+                const auto byte = static_cast<unsigned char>(span.text[i]);
+                std::size_t bytes = 1;
+                if ((byte & 0xe0) == 0xc0) bytes = 2;
+                else if ((byte & 0xf0) == 0xe0) bytes = 3;
+                else if ((byte & 0xf8) == 0xf0) bytes = 4;
+                if (i + bytes > span.text.size()) bytes = 1;
+                if (row_width == width) emit_row();
+                const auto piece = span.text.substr(i, bytes);
+                if (!row.empty() && row.back().rgb == span.rgb) row.back().text.append(piece);
+                else row.push_back({std::string(piece), span.rgb});
+                ++row_width;
+                i += bytes;
+            }
+        }
+    };
+    for (auto& word : words) {
+        const auto word_width = line_width(word.spans);
+        if (!row.empty() && row_width + 1 + word_width > width) emit_row();
+        if (row.empty()) {
+            if (word_width <= width) {
+                row = std::move(word.spans);
+                row_width = word_width;
+            } else {
+                append_word(word.spans);
+                if (row_width == width) emit_row();
+            }
+        } else {
+            if (!row.empty() && row.back().rgb == c_text) row.back().text += ' ';
+            else row.push_back({" ", c_text});
+            ++row_width;
+            if (word_width <= width - row_width) {
+                row.insert(row.end(), word.spans.begin(), word.spans.end());
+                row_width += word_width;
+            } else {
+                append_word(word.spans);
+            }
+        }
+    }
+    emit_row();
+    return rows.empty() ? std::vector<Line>{{}} : rows;
+}
+
 Line pad_line(Line line, unsigned width) {
     unsigned used = 0;
     for (const auto& span : line) used += static_cast<unsigned>(visible_width(span.text));
@@ -280,7 +382,8 @@ std::string render_block(const Block& block, const Options& options) {
 
 // Same fixed columns as TST Miner's pool_display.cpp::rich_line.
 std::string rich_event(std::string_view timestamp, std::string_view label,
-                       std::string_view label_rgb, const Line& body, const Options& options) {
+                       std::string_view label_rgb, const Line& body, const Options& options,
+                       unsigned label_column = 8) {
     const auto paint = [&](std::string_view value, std::string_view rgb) {
         return options.color ? "\033[38;2;" + std::string(rgb) + "m" +
             std::string(value) + "\033[0m" : std::string(value);
@@ -288,10 +391,12 @@ std::string rich_event(std::string_view timestamp, std::string_view label,
     const bool narrow = options.width < 48;
     const auto name = clean(label, options.unicode);
     const auto stamp = clean(timestamp, options.unicode);
+    const auto padding = static_cast<unsigned>(visible_width(name)) < label_column
+        ? label_column - static_cast<unsigned>(visible_width(name)) : 0u;
     const std::string prefix = narrow ? name.substr(0, 6) + ": " : stamp + "  " +
-        name + std::string(8 - std::min<std::size_t>(8, name.size()), ' ') + "  ";
+        name + std::string(padding, ' ') + "  ";
     std::string out = narrow ? paint(prefix, label_rgb) : paint(stamp, c_overlay) + "  " +
-        paint(name, label_rgb) + std::string(8 - std::min<std::size_t>(8, name.size()), ' ') + "  ";
+        paint(name, label_rgb) + std::string(padding, ' ') + "  ";
     const auto indent = static_cast<unsigned>(visible_width(prefix));
     const unsigned available = options.width > indent + 4 ? options.width - indent : 4;
     Line sanitized;
@@ -323,6 +428,22 @@ std::string rich_event(std::string_view timestamp, std::string_view label,
 
 std::string fmt_uint(std::uint64_t value) {
     return std::to_string(value);
+}
+
+// TST-UI-001 section 5: share and block counters are exact but grouped with
+// commas from 10,000 upward; smaller values stay plain. Heights, difficulty and
+// ports keep fmt_uint (exact digits, no grouping).
+std::string fmt_count(std::uint64_t value) {
+    const std::string digits = std::to_string(value);
+    if (value < 10000) return digits;
+    std::string out;
+    out.reserve(digits.size() + digits.size() / 3);
+    const std::size_t first = digits.size() % 3;
+    for (std::size_t i = 0; i < digits.size(); ++i) {
+        if (i > 0 && i >= first && (i - first) % 3 == 0) out += ',';
+        out += digits[i];
+    }
+    return out;
 }
 
 std::string fmt_duration(std::uint64_t ms) {
@@ -580,14 +701,26 @@ std::string fmt_effort_percent(double ratio) {
     return out.str();
 }
 
-std::string effort_summary(const PoolTelemetrySnapshot& s, bool unicode) {
+std::string_view effort_color(const std::optional<double>& ratio) {
+    const auto valid = valid_effort_ratio(ratio);
+    if (!valid) return c_overlay;
+    if (*valid < 1.0) return c_green;
+    if (*valid <= 2.0) return c_yellow;
+    return c_red;
+}
+
+Line effort_line(const PoolTelemetrySnapshot& s, bool unicode) {
     const auto current = valid_effort_ratio(s.blocks.current_effort_ratio);
     const auto average = valid_effort_ratio(s.blocks.average_effort_ratio);
-    if (!current && !average) return "N/A";
-    const std::string separator = unicode ? " \u00b7 " : " - ";
-    return std::string(current ? fmt_effort_percent(*current) : "N/A") +
-           separator + "avg " +
-           (average ? fmt_effort_percent(*average) : std::string("N/A"));
+    if (!current && !average) return Line{{"N/A", c_overlay}};
+    Line line;
+    if (current) line.push_back({fmt_effort_percent(*current), effort_color(current)});
+    else line.push_back({"N/A", c_overlay});
+    line.push_back({unicode ? " \u00b7 " : " - ", c_overlay});
+    line.push_back({"avg ", c_overlay});
+    if (average) line.push_back({fmt_effort_percent(*average), effort_color(average)});
+    else line.push_back({"N/A", c_overlay});
+    return line;
 }
 
 std::string short_hash(const std::string& hash, bool unicode) {
@@ -656,6 +789,83 @@ std::string_view daemon_state_color(std::string_view state, bool error) {
     if (state == "degraded" || state == "unsynchronized") return c_yellow;
     if (state == "unavailable" || state == "disconnected") return c_red;
     return c_overlay;
+}
+
+// Presentation-only height synchronization color. The authoritative daemon
+// synchronization predicate remains the bridge/server admission result; this
+// helper only classifies the already-published snapshot for color feedback.
+// A positive distance is "slightly behind" through five blocks and
+// "substantially behind" above five blocks. target_height=0 is never treated as
+// a behind distance; it is green only when the authoritative synchronized flag
+// is true and neutral otherwise.
+inline constexpr std::uint64_t kSlightlyBehindHeightBlocks = 5;
+
+enum class HeightSyncTone { neutral, synchronized, slightly_behind, substantially_behind };
+
+HeightSyncTone height_sync_tone(const PoolTelemetrySnapshot& s) {
+    if (!s.daemon.present) return HeightSyncTone::neutral;
+    if (s.daemon.daemon_offline || !s.daemon.connected) return HeightSyncTone::neutral;
+    if (s.daemon.synchronized) return HeightSyncTone::synchronized;
+    if (!s.daemon.status_fresh) return HeightSyncTone::neutral;
+    if (!s.daemon.observed_height || !s.daemon.target_height) return HeightSyncTone::neutral;
+    const auto observed = *s.daemon.observed_height;
+    const auto target = *s.daemon.target_height;
+    if (target == 0 || observed >= target) return HeightSyncTone::neutral;
+    return target - observed <= kSlightlyBehindHeightBlocks
+        ? HeightSyncTone::slightly_behind
+        : HeightSyncTone::substantially_behind;
+}
+
+std::string_view height_color(const PoolTelemetrySnapshot& s) {
+    switch (height_sync_tone(s)) {
+    case HeightSyncTone::synchronized: return c_green;
+    case HeightSyncTone::slightly_behind: return c_yellow;
+    case HeightSyncTone::substantially_behind: return c_red;
+    case HeightSyncTone::neutral: return c_overlay;
+    }
+    return c_overlay;
+}
+
+// Presentation-only RPC/daemon request latency bands. <=5 ms is healthy,
+// >5 ms is elevated/temporary (yellow), and >=50 ms is a severe delay (red).
+inline constexpr std::uint64_t kRpcLatencyElevatedNs = 5'000'000;
+inline constexpr std::uint64_t kRpcLatencySevereNs = 50'000'000;
+
+std::string_view rpc_latency_color(std::uint64_t ns) {
+    if (ns >= kRpcLatencySevereNs) return c_red;
+    if (ns > kRpcLatencyElevatedNs) return c_yellow;   // exactly 5 ms is still healthy
+    return c_green;
+}
+
+std::string friendly_node_state(std::string_view state) {
+    if (state == "unavailable") return "Unavailable";
+    if (state == "error") return "Error";
+    if (state == "fault") return "Fault";
+    if (state.empty()) return "Unknown";
+    return std::string(state);
+}
+
+struct NodeStatusView {
+    std::string text;
+    std::string_view rgb;
+};
+
+NodeStatusView node_status_view(const PoolTelemetrySnapshot& s) {
+    if (!s.daemon.present) return {"Not attached", c_overlay};
+    const auto& d = s.daemon;
+    if (d.daemon_offline || !d.connected)
+        return {d.daemon_offline ? "Offline" : "Disconnected", c_red};
+    if (d.state == "degraded") return {"Degraded", c_yellow};
+    if (d.state == "reconnecting") return {"Reconnecting", c_yellow};
+    if (d.state == "synchronizing") return {"Synchronizing", c_yellow};
+    if (d.state == "unavailable" || d.state == "error" || d.state == "fault")
+        return {friendly_node_state(d.state), c_red};
+    if (!d.synchronized) {
+        return {"Not synchronized",
+                height_sync_tone(s) == HeightSyncTone::substantially_behind
+                    ? c_red : c_yellow};
+    }
+    return {"Synchronized", c_green};
 }
 
 Line brand_header_line(const PoolTelemetrySnapshot& snapshot, unsigned width,
@@ -818,6 +1028,11 @@ public:
         queue_field(label, Line{{clean(value, unicode_), rgb}});
     }
 
+    void field_line(std::string_view label, Line value) {
+        for (auto& span : value) span.text = clean(span.text, unicode_);
+        queue_field(label, value);
+    }
+
     void field_wrapped(std::string_view label, std::string_view value,
                        std::string_view rgb = c_text) {
         queue_field(label, Line{{clean(value, unicode_), rgb}});
@@ -889,31 +1104,18 @@ private:
             std::string label = item.label;
             const unsigned used = static_cast<unsigned>(visible_width(label));
             if (used < label_column) label.append(label_column - used, ' ');
-            const std::string_view rgb =
-                item.value.empty() ? c_text : item.value.front().rgb;
-            const auto rows =
-                wrap_text(clean(line_text(item.value), unicode_), available, unicode_);
-            if (rows.empty()) {
-                block_.push_back(Line{{"  ", c_text}, {label, c_overlay}, {"  ", c_text}});
-                continue;
-            }
-            Line first{{"  ", c_text}, {label, c_overlay}, {"  ", c_text},
-                       {rows.front(), rgb}};
-            block_.push_back(std::move(first));
-            for (std::size_t i = 1; i < rows.size(); ++i) {
-                Line row{{"  ", c_text}, {std::string(label_column, ' '), c_text},
-                         {"  ", c_text},
-                         {rows[i], rgb}};
+            const auto rows = wrap_line(item.value, available, unicode_);
+            for (std::size_t i = 0; i < rows.size(); ++i) {
+                Line row;
+                row.push_back({"  ", c_text});
+                row.push_back(i == 0 ? Span{label, c_overlay}
+                                     : Span{std::string(label_column, ' '), c_text});
+                row.push_back({"  ", c_text});
+                row.insert(row.end(), rows[i].begin(), rows[i].end());
                 block_.push_back(std::move(row));
             }
         }
         pending_.clear();
-    }
-
-    static std::string line_text(const Line& value) {
-        std::string out;
-        for (const auto& span : value) out += span.text;
-        return out;
     }
 
     unsigned width_;
@@ -1123,7 +1325,14 @@ Block home_block(const PoolTelemetrySnapshot& s, const Options& o,
         } else {
             p.field("Node", "Not attached", c_overlay);
         }
-
+        if (s.network.height)
+            p.field_line("Height", Line{{fmt_uint(*s.network.height), height_color(s)}});
+        else
+            p.field("Height", "N/A", c_overlay);
+        if (!s.network.difficulty.empty())
+            p.field("Difficulty", clean(s.network.difficulty, o.unicode), c_teal);
+        else
+            p.field("Difficulty", "N/A", c_overlay);
         if (s.persistence.enabled) {
             p.field("Persistence", s.persistence.healthy ? "Healthy" : "UNHEALTHY",
                     s.persistence.healthy ? c_green : c_red);
@@ -1153,11 +1362,11 @@ Block home_block(const PoolTelemetrySnapshot& s, const Options& o,
 
     const auto append_shares = [&](Panel& p) {
         p.subheader("Shares");
-        p.field("Accepted", fmt_uint(s.pool.accepted_shares),
+        p.field("Accepted", fmt_count(s.pool.accepted_shares),
                 count_color(s.pool.accepted_shares, c_green));
-        p.field("Rejected", fmt_uint(s.pool.rejected_shares),
+        p.field("Rejected", fmt_count(s.pool.rejected_shares),
                 count_color(s.pool.rejected_shares, c_red));
-        p.field("Stale", fmt_uint(s.pool.stale_shares) + " (" +
+        p.field("Stale", fmt_count(s.pool.stale_shares) + " (" +
                              fmt_stale_pct(s.pool.accepted_shares,
                                            s.pool.rejected_shares,
                                            s.pool.stale_shares) + ")",
@@ -1166,9 +1375,9 @@ Block home_block(const PoolTelemetrySnapshot& s, const Options& o,
             p.field("Acceptance", fmt_pct(s.pool.accepted_shares,
                                           s.pool.rejected_shares,
                                           s.pool.stale_shares), acceptance_color(s.pool));
-            p.field("Duplicate", fmt_uint(s.pool.duplicate_submissions), c_overlay);
-            p.field("Mismatched", fmt_uint(s.pool.mismatched_submissions), c_yellow);
-            p.field("Predecessor", fmt_uint(s.pool.timestamp_predecessor_credits),
+            p.field("Duplicate", fmt_count(s.pool.duplicate_submissions), c_overlay);
+            p.field("Mismatched", fmt_count(s.pool.mismatched_submissions), c_yellow);
+            p.field("Predecessor", fmt_count(s.pool.timestamp_predecessor_credits),
                     c_overlay);
         }
     };
@@ -1179,36 +1388,21 @@ Block home_block(const PoolTelemetrySnapshot& s, const Options& o,
         const std::optional<double> rolling =
             state.rolling_graphrate ? state.rolling_graphrate
                                     : s.rolling_graphrate_average;
-        if (rolling || detailed)
-            p.field("Rolling", fmt_rate_optional(rolling), c_blue);
+        p.field("Rolling rate", fmt_rate_optional(rolling), c_blue);
         const NetworkEstimate estimate = estimate_network(s);
-        if (estimate.network_rate_available)
-            p.field("Network rate", fmt_estimated_rate(estimate.network_rate), c_sky);
-        else if (detailed)
-            p.field("Network rate", "N/A", c_overlay);
-        if (!s.network.difficulty.empty())
-            p.field("Difficulty", clean(s.network.difficulty, o.unicode), c_sky);
-        else if (detailed)
-            p.field("Difficulty", "N/A", c_overlay);
-        if (estimate.block_time_available)
-            p.field("Time to find", fmt_span_seconds(estimate.block_seconds), c_blue);
-        else if (detailed)
-            p.field("Time to find", "N/A", c_overlay);
+        p.field("Network rate",
+                estimate.network_rate_available ? fmt_estimated_rate(estimate.network_rate) : "N/A",
+                estimate.network_rate_available ? c_teal : c_overlay);
+        p.field("Time to find",
+                estimate.block_time_available ? fmt_span_seconds(estimate.block_seconds) : "N/A",
+                estimate.block_time_available ? c_blue : c_overlay);
         const auto reward = block_reward_xwp(s);
         p.field("Block reward", reward ? fmt_xwp(*reward) : "N/A",
                 reward ? c_green : c_overlay);
         const auto daily_reward = estimated_daily_reward_xwp(s);
         p.field("Est. gross/day", daily_reward ? fmt_xwp(*daily_reward) : "N/A",
                 daily_reward ? c_blue : c_overlay);
-        const std::string effort = effort_summary(s, o.unicode);
-        const bool effort_known =
-            valid_effort_ratio(s.blocks.current_effort_ratio).has_value() ||
-            valid_effort_ratio(s.blocks.average_effort_ratio).has_value();
-        p.field("Block effort", effort, effort_known ? c_text : c_overlay);
-        if (s.network.height)
-            p.field("Height", fmt_uint(*s.network.height), c_text);
-        else if (detailed)
-            p.field("Height", "N/A", c_overlay);
+        p.field_line("Block effort", effort_line(s, o.unicode));
         if (detailed) {
             p.field("Miner throughput", "N/A (not measured)", c_overlay);
             p.field("Rate source", "pool-settled accepted shares", c_overlay);
@@ -1219,22 +1413,22 @@ Block home_block(const PoolTelemetrySnapshot& s, const Options& o,
 
     const auto append_blocks = [&](Panel& p) {
         p.subheader("Blocks");
-        p.field("Confirmed", fmt_uint(s.blocks.confirmed_blocks),
+        p.field("Confirmed", fmt_count(s.blocks.confirmed_blocks),
                 count_color(s.blocks.confirmed_blocks, c_green));
-        p.field("Matured", fmt_uint(s.blocks.matured_blocks),
+        p.field("Matured", fmt_count(s.blocks.matured_blocks),
                 count_color(s.blocks.matured_blocks, c_teal));
-        p.field("Orphaned", fmt_uint(s.blocks.orphaned_blocks),
+        p.field("Orphaned", fmt_count(s.blocks.orphaned_blocks),
                 count_color(s.blocks.orphaned_blocks, c_red));
         if (s.blocks.unknown_outcomes > 0 || detailed)
-            p.field("Unknown", fmt_uint(s.blocks.unknown_outcomes), c_yellow);
+            p.field("Unknown", fmt_count(s.blocks.unknown_outcomes), c_yellow);
         if (detailed) {
-            p.field("Candidates", fmt_uint(s.blocks.candidates_discovered) +
+            p.field("Candidates", fmt_count(s.blocks.candidates_discovered) +
                                       " discovered / " +
-                                      fmt_uint(s.blocks.candidates_admitted) +
+                                      fmt_count(s.blocks.candidates_admitted) +
                                       " admitted", c_text);
-            p.field("Accepted", fmt_uint(s.blocks.daemon_accepted), c_blue);
-            p.field("Attempts", fmt_uint(s.blocks.submission_attempts), c_text);
-            p.field("Rejected", fmt_uint(s.blocks.daemon_rejected), c_red);
+            p.field("Accepted", fmt_count(s.blocks.daemon_accepted), c_blue);
+            p.field("Attempts", fmt_count(s.blocks.submission_attempts), c_text);
+            p.field("Rejected", fmt_count(s.blocks.daemon_rejected), c_red);
         }
     };
 
@@ -1325,11 +1519,11 @@ Block panel_shares(const PoolTelemetrySnapshot& s, const Options& o,
     Panel p(o.width, o.unicode, labels);
     panel_columns(p, o, labels, [&](Panel& left) {
         left.header("Shares", {}, c_overlay);
-        left.field("Accepted", fmt_uint(s.pool.accepted_shares),
+        left.field("Accepted", fmt_count(s.pool.accepted_shares),
                    count_color(s.pool.accepted_shares, c_green));
-        left.field("Rejected", fmt_uint(s.pool.rejected_shares),
+        left.field("Rejected", fmt_count(s.pool.rejected_shares),
                    count_color(s.pool.rejected_shares, c_red));
-        left.field("Stale", fmt_uint(s.pool.stale_shares) + " (" +
+        left.field("Stale", fmt_count(s.pool.stale_shares) + " (" +
                    fmt_stale_pct(s.pool.accepted_shares, s.pool.rejected_shares,
                                  s.pool.stale_shares) + ")",
                    count_color(s.pool.stale_shares, c_yellow));
@@ -1353,9 +1547,9 @@ Block panel_shares(const PoolTelemetrySnapshot& s, const Options& o,
             p.field("Warning", fmt_uint(s.pool.queue_saturation) + " queue saturation events", c_red);
     }
     if (detailed) {
-        p.field("Duplicate", fmt_uint(s.pool.duplicate_submissions), c_overlay);
-        p.field("Mismatched", fmt_uint(s.pool.mismatched_submissions), c_yellow);
-        p.field("Predecessor", fmt_uint(s.pool.timestamp_predecessor_credits) +
+        p.field("Duplicate", fmt_count(s.pool.duplicate_submissions), c_overlay);
+        p.field("Mismatched", fmt_count(s.pool.mismatched_submissions), c_yellow);
+        p.field("Predecessor", fmt_count(s.pool.timestamp_predecessor_credits) +
                                    " credited", c_overlay);
         p.field("Limited/deferred", fmt_uint(s.pool.verification_limited) + " / " +
                                         fmt_uint(s.pool.verification_deferred),
@@ -1483,15 +1677,15 @@ Block panel_blocks(const PoolTelemetrySnapshot& s, const Options& o,
     Panel p(o.width, o.unicode, detailed ? 17u : 14u);
     panel_columns(p, o, detailed ? 17u : 13u, [&](Panel& left) {
         left.header("Blocks", mode_label(s), mode_color(s));
-        left.field("Confirmed", fmt_uint(s.blocks.confirmed_blocks),
+        left.field("Confirmed", fmt_count(s.blocks.confirmed_blocks),
                    count_color(s.blocks.confirmed_blocks, c_green));
-        left.field("Matured", fmt_uint(s.blocks.matured_blocks),
+        left.field("Matured", fmt_count(s.blocks.matured_blocks),
                    count_color(s.blocks.matured_blocks, c_teal));
     }, [&](Panel& right) {
         right.header("Outcomes", {}, c_overlay);
-        right.field("Orphaned", fmt_uint(s.blocks.orphaned_blocks),
+        right.field("Orphaned", fmt_count(s.blocks.orphaned_blocks),
                     count_color(s.blocks.orphaned_blocks, c_red));
-        right.field("Unknown", fmt_uint(s.blocks.unknown_outcomes),
+        right.field("Unknown", fmt_count(s.blocks.unknown_outcomes),
                     count_color(s.blocks.unknown_outcomes, c_yellow));
     });
     const ReconciliationView recon = reconciliation_view(s);
@@ -1513,15 +1707,15 @@ Block panel_blocks(const PoolTelemetrySnapshot& s, const Options& o,
         p.field("Warning", fmt_uint(eligibility_failures) +
                                " eligibility failures", c_red);
     if (detailed) {
-        p.field("Candidates", fmt_uint(s.blocks.candidates_discovered) +
+        p.field("Candidates", fmt_count(s.blocks.candidates_discovered) +
                                   " discovered / " +
-                                  fmt_uint(s.blocks.candidates_admitted) + " admitted",
+                                  fmt_count(s.blocks.candidates_admitted) + " admitted",
                 c_text);
-        p.field("Accepted", fmt_uint(s.blocks.daemon_accepted) +
+        p.field("Accepted", fmt_count(s.blocks.daemon_accepted) +
                                 " daemon-accepted", c_blue);
-        p.field("Attempts", fmt_uint(s.blocks.submission_attempts) + " submitted (" +
-                                fmt_uint(s.blocks.daemon_accepted) + " accepted / " +
-                                fmt_uint(s.blocks.daemon_rejected) + " rejected)", c_text);
+        p.field("Attempts", fmt_count(s.blocks.submission_attempts) + " submitted (" +
+                                fmt_count(s.blocks.daemon_accepted) + " accepted / " +
+                                fmt_count(s.blocks.daemon_rejected) + " rejected)", c_text);
         p.field("Duplicates", fmt_uint(s.blocks.duplicate_candidates) + " / " +
                                   fmt_uint(s.blocks.alternative_proofs) + " proofs",
                 c_overlay);
@@ -1635,37 +1829,25 @@ Block panel_network(const PoolTelemetrySnapshot& s, const Options& o) {
     Panel p(o.width, o.unicode, detailed ? 17u : 14u);
     const auto node_fields = [&](Panel& p) {
         p.header("Node", {}, c_overlay);
-        if (!s.daemon.present) {
-            p.field("Status", "Not attached", c_overlay);
-            if (detailed)
-                p.field("Source", template_source_label(s.template_source) +
-                                       " (no node attached)", c_overlay);
-        } else {
+        const auto status = node_status_view(s);
+        p.field("Status", status.text, status.rgb);
+        if (s.network.height)
+            p.field_line("Height", Line{{fmt_uint(*s.network.height), height_color(s)}});
+        else
+            p.field("Height", "N/A", c_overlay);
+        if (s.daemon.present) {
             const auto& d = s.daemon;
-            std::string status;
-            std::string_view status_rgb = c_yellow;
-            if (d.daemon_offline || !d.connected) {
-                status = d.daemon_offline ? "Offline" : "Disconnected";
-                status_rgb = c_red;
-            } else if (!d.synchronized) {
-                status = "Connected - not synchronized";
-                status_rgb = c_yellow;
-            } else {
-                status = "Synchronized";
-                status_rgb = c_green;
-            }
-            p.field("Status", status, status_rgb);
             if (d.connected && d.rpc_latency_last_ns > 0)
-                p.field("RPC latency", fmt_latency_ms(d.rpc_latency_last_ns), c_teal);
-            else if (detailed)
+                p.field("RPC latency", fmt_latency_ms(d.rpc_latency_last_ns),
+                        rpc_latency_color(d.rpc_latency_last_ns));
+            else
                 p.field("RPC latency", "N/A", c_overlay);
-            if (detailed && d.reconnects > 0)
-                p.field("Reconnects", fmt_uint(d.reconnects), c_yellow);
             if (!detailed && (!d.status_fresh || !d.template_fresh || !d.tip_authorized))
                 p.field("Work", !d.status_fresh ? "Status stale" :
                     !d.template_fresh ? "Template stale" : "Tip withheld", c_yellow);
-
             if (detailed) {
+                if (d.reconnects > 0)
+                    p.field("Reconnects", fmt_uint(d.reconnects), c_yellow);
                 p.field("Source", template_source_label(s.template_source), c_overlay);
                 p.field("Template", d.template_available
                                         ? (d.template_fresh ? "fresh" : "stale")
@@ -1674,48 +1856,47 @@ Block panel_network(const PoolTelemetrySnapshot& s, const Options& o) {
                                              : c_red);
                 p.field("Tip authority", d.tip_authorized ? "authorized" : "withheld",
                         d.tip_authorized ? c_green : c_yellow);
-                const std::string observed =
-                    d.observed_height ? fmt_uint(*d.observed_height) : "N/A";
-                const std::string target =
-                    d.target_height ? fmt_uint(*d.target_height) : "N/A";
-                p.field("Daemon height", observed + " / " + target, c_text);
+                if (d.target_height && *d.target_height != 0 &&
+                    (!d.observed_height || *d.target_height != *d.observed_height))
+                    p.field("Target height", fmt_uint(*d.target_height),
+                            height_color(s));
                 p.field("Nettype", (d.observed_nettype.empty() ? "N/A"
                                                                : d.observed_nettype) +
                                        (d.expected_nettype.empty()
                                             ? ""
                                             : " (expected " + d.expected_nettype + ")"),
-                        c_sky);
+                        c_teal);
                 p.field("Timeouts/errors", fmt_uint(d.timeouts) + " / " +
                                               fmt_uint(d.connect_errors + d.rpc_errors),
                         c_overlay);
                 p.field("Reorgs/tip changes", fmt_uint(d.reorganizations) + " / " +
                                                   fmt_uint(d.tip_changes), c_overlay);
             }
+        } else {
+            p.field("RPC latency", "N/A", c_overlay);
+            if (detailed)
+                p.field("Source", template_source_label(s.template_source) +
+                                       " (no node attached)", c_overlay);
         }
-
     };
     const auto network_fields = [&](Panel& p) {
         p.header("Network", {}, c_overlay);
         const NetworkEstimate estimate = estimate_network(s);
-        if (s.network.height)
-            p.field("Height", fmt_uint(*s.network.height), c_text);
-        else if (detailed)
-            p.field("Height", "N/A", c_overlay);
-        if (!s.network.difficulty.empty())
-            p.field("Difficulty", clean(s.network.difficulty, o.unicode), c_sky);
-        else if (detailed)
+        if (estimate.difficulty_available)
+            p.field("Difficulty", clean(s.network.difficulty, o.unicode), c_teal);
+        else
             p.field("Difficulty", "N/A", c_overlay);
         if (estimate.network_rate_available)
-            p.field("Network rate", fmt_estimated_rate(estimate.network_rate), c_sky);
-        else if (detailed)
+            p.field("Network rate", fmt_estimated_rate(estimate.network_rate), c_teal);
+        else
             p.field("Network rate", "N/A", c_overlay);
         if (estimate.block_time_available)
             p.field("Time to find", fmt_span_seconds(estimate.block_seconds), c_blue);
-        else if (detailed)
+        else
             p.field("Time to find", "N/A", c_overlay);
         if (detailed) {
             p.field("Nettype", s.network.nettype.empty() ? "N/A" : s.network.nettype,
-                    c_sky);
+                    c_teal);
             p.field("Top block", short_hash(s.network.top_block_hash, o.unicode),
                     c_overlay);
             p.field("Template", s.network.template_id.empty() ? "N/A"
@@ -1800,10 +1981,10 @@ Block panel_network(const PoolTelemetrySnapshot& s, const Options& o) {
                 c_overlay);
         p.field("Current effort",
                 current_effort ? fmt_effort_percent(*current_effort) : "N/A",
-                current_effort ? c_text : c_overlay);
+                effort_color(s.blocks.current_effort_ratio));
         p.field("Average effort",
                 average_effort ? fmt_effort_percent(*average_effort) : "N/A",
-                average_effort ? c_text : c_overlay);
+                effort_color(s.blocks.average_effort_ratio));
         p.field("Completed rounds",
                 fmt_uint(s.blocks.completed_effort_rounds), c_overlay);
         p.field("Effort basis",
@@ -1903,7 +2084,7 @@ Block panel_help(const Options& o) {
     };
     panel_columns(p, o, 3, [&](Panel& left) {
         left.header("Panels", {}, c_overlay);
-        shortcut(left, "H", "Overview and performance");
+        shortcut(left, "H", "Overview");
         shortcut(left, "S", "Shares and workers");
         shortcut(left, "B", "Block history");
         shortcut(left, "N", "Network and node");
@@ -2418,10 +2599,10 @@ std::vector<std::string> EventTracker::diff(const PoolTelemetrySnapshot& s,
         share("STALE", c_yellow, stale_shares_, s.pool.stale_shares);
     if (s.pool.duplicate_submissions > duplicate_submissions_)
         emit("DUP", c_overlay, {{"Duplicate submissions ", c_overlay},
-                              {fmt_uint(s.pool.duplicate_submissions), c_text}});
+                              {fmt_count(s.pool.duplicate_submissions), c_text}});
     if (s.pool.mismatched_submissions > mismatched_submissions_)
         emit("MISMATCH", c_yellow, {{"Mismatched submissions ", c_overlay},
-                                    {fmt_uint(s.pool.mismatched_submissions), c_yellow}});
+                                    {fmt_count(s.pool.mismatched_submissions), c_yellow}});
     if (options.accepted_notifications && s.pool.accepted_shares > accepted_shares_)
         share("ACCEPT", c_green, accepted_shares_, s.pool.accepted_shares);
     if (options.job_notifications && s.pool.jobs_issued > jobs_issued_) {
@@ -2495,19 +2676,18 @@ std::vector<std::string> EventTracker::diff(const PoolTelemetrySnapshot& s,
                         known->state == "submission_not_sent")) {
                 status = std::string(options.unicode ? "\u2713 " : "[ok] ") + "Canonical restored";
             }
-            const bool wide = options.width >= 100;
-            const unsigned status_width = 16;
-            const unsigned outcome_width = options.unicode ? 21 : 23;
+            constexpr unsigned kBlockLabelColumn = 5;
+            constexpr unsigned kMinHeightWidth = 8;
+            constexpr unsigned kOutcomeWidth = 18;
+            constexpr unsigned kAgeWidth = 9;
+            constexpr unsigned kRetryWidth = 10;
+            constexpr unsigned kMaxHashWidth = 17;
+            constexpr unsigned kGutterWidth = 2;
+
+            const auto status_width = 16u;
             const auto height = fmt_uint(c.height);
-            const unsigned height_width = wide ? 10 : 8;
-            const unsigned age_width = wide ? 10 : 9;
-            constexpr unsigned retry_width = 9;
-            const unsigned available = options.width >= 48 ? options.width - 20 :
-                (options.width > 8 ? options.width - 8 : 1);
-            const unsigned fixed_widths =
-                height_width + outcome_width + age_width + retry_width + 4;
-            const unsigned hash_width = available > fixed_widths ?
-                available - fixed_widths : 0;
+            const unsigned height_width = std::max(
+                kMinHeightWidth, static_cast<unsigned>(visible_width(height)));
             const auto compact_status = [&]() -> std::string {
                 if (c.archived && new_candidate) return "Archived " + c.state;
                 if (status == "Maturity revoked (confirmed)") return "Maturity revoked";
@@ -2527,60 +2707,92 @@ std::vector<std::string> EventTracker::diff(const PoolTelemetrySnapshot& s,
             std::string outcome = compact_status;
             if (!c.archived && c.confirmations > 0) {
                 const std::string check = options.unicode ? "\u2713 " : "[ok] ";
-                const std::string outcome_dot = options.unicode ? " \u00b7 " : " | ";
+                const auto count = fmt_uint(c.confirmations);
                 if (c.state == "confirmed" && status == check + "Confirmed") {
-                    outcome = check + fmt_uint(c.confirmations) +
+                    outcome = check + count +
                         (c.confirmations == 1 ? " confirmation" : " confirmations");
                 } else if (c.state == "matured" && status == check + "Matured") {
-                    outcome = status + outcome_dot + fmt_uint(c.confirmations) + " conf.";
+                    // No duplicate "Confirmed" wording; keep the matured count.
+                    outcome = status + " " + count + " conf.";
                 } else {
-                    const std::string suffix = outcome_dot + fmt_uint(c.confirmations) + " conf.";
-                    if (visible_width(compact_status) + visible_width(suffix) <= outcome_width)
+                    const std::string suffix = " " + count + " conf.";
+                    if (visible_width(compact_status) + visible_width(suffix) <= kOutcomeWidth)
                         outcome = compact_status + suffix;
                 }
             }
-            Line body;
-            unsigned used = 0;
-            const auto field = [&](std::string value, unsigned width, std::string_view rgb) {
-                const auto cells = static_cast<unsigned>(visible_width(value));
-                const unsigned gap = body.empty() ? 0 : 1;
-                if (used + gap + width > available) return;
-                if (cells > width) { value.clear(); }
-                const auto shown = static_cast<unsigned>(visible_width(value));
-                if (gap) body.push_back({" ", c_surface});
-                if (!value.empty()) body.push_back({std::move(value), rgb});
-                if (shown < width) body.push_back({std::string(width - shown, ' '), c_text});
-                used += gap + width;
-            };
-            if (options.width < 80 || height.size() > height_width ||
-                visible_width(outcome) > outcome_width) {
-                // Keep full lifecycle semantics when a fixed-width layout cannot fit.
-                body = {{height, c_text}, {" ", c_surface}, {outcome, status_rgb}};
-                emit("BLOCK", c_mauve, body);
+            const unsigned outcome_width = std::max(
+                kOutcomeWidth, static_cast<unsigned>(visible_width(outcome)));
+            std::string age;
+            if (c.discovered_unix_ms && *c.discovered_unix_ms != 0 &&
+                s.generated_unix_ms >= *c.discovered_unix_ms) {
+                const auto ms = s.generated_unix_ms - *c.discovered_unix_ms;
+                age = "age " + (ms < 1000 ? fmt_uint(ms) + "ms" :
+                    ms < 60000 ? fmt_uint(ms / 1000) + "s" :
+                    ms < 3600000 ? fmt_uint(ms / 60000) + "m" :
+                    ms < 86400000 ? fmt_uint(ms / 3600000) + "h" :
+                    fmt_uint(ms / 86400000) + "d");
+            }
+            const auto retries = c.submission_attempts > 1 && !c.archived
+                ? c.submission_attempts - 1 : 0;
+            const auto retry = retries
+                ? fmt_uint(retries) + (retries == 1 ? " retry" : " retries") : std::string();
+
+            const unsigned prefix_width = 8 + 2 + kBlockLabelColumn + 2;
+            const unsigned available = options.width > prefix_width
+                ? options.width - prefix_width : 1;
+            const unsigned fixed_width = height_width + outcome_width + kAgeWidth +
+                kRetryWidth + 4 * kGutterWidth;
+            if (options.width < 80 || available <= fixed_width) {
+                // Keep full lifecycle semantics when the fixed block layout cannot fit.
+                Line body{{height, c_text}, {"  ", c_text}, {outcome, status_rgb}};
+                if (!age.empty()) {
+                    body.push_back({"  ", c_text});
+                    body.push_back({age, c_overlay});
+                }
+                if (!retry.empty()) {
+                    body.push_back({"  ", c_text});
+                    body.push_back({retry, c_yellow});
+                }
+                lines.push_back(rich_event(timestamp, "BLOCK", c_mauve, body, options,
+                                           kBlockLabelColumn));
             } else {
+                unsigned hash_width = available - fixed_width;
+                if (hash_width > kMaxHashWidth) hash_width = kMaxHashWidth;
+                Line body;
+                const auto field = [&](std::string value, unsigned width, std::string_view rgb) {
+                    if (!body.empty()) body.push_back({std::string(kGutterWidth, ' '), c_text});
+                    const auto cells = static_cast<unsigned>(visible_width(value));
+                    if (cells > width) {
+                        body.push_back({std::move(value), rgb});
+                        return;
+                    }
+                    if (!value.empty()) body.push_back({std::move(value), rgb});
+                    if (cells < width) body.push_back({std::string(width - cells, ' '), c_text});
+                };
                 field(height, height_width, c_text);
                 field(outcome, outcome_width, status_rgb);
-                const auto hash = c.block_hash.empty() ? "" : clip(c.block_hash, hash_width, options.unicode);
+                const auto hash = c.block_hash.empty() ? std::string{}
+                    : clip(c.block_hash, hash_width, options.unicode);
                 field(hash, hash_width, c_overlay);
-                std::string age;
-                if (c.discovered_unix_ms && *c.discovered_unix_ms != 0 &&
-                    s.generated_unix_ms >= *c.discovered_unix_ms) {
-                    const auto ms = s.generated_unix_ms - *c.discovered_unix_ms;
-                    age = "age " + (ms < 1000 ? fmt_uint(ms) + "ms" :
-                        ms < 60000 ? fmt_uint(ms / 1000) + "s" :
-                        ms < 3600000 ? fmt_uint(ms / 60000) + "m" :
-                        ms < 86400000 ? fmt_uint(ms / 3600000) + "h" :
-                        fmt_uint(ms / 86400000) + "d");
+                field(age, kAgeWidth, c_overlay);
+                field(retry, kRetryWidth, c_yellow);
+                while (!body.empty()) {
+                    auto& last = body.back();
+                    const auto end = last.text.find_last_not_of(' ');
+                    if (end == std::string::npos) {
+                        body.pop_back();
+                        continue;
+                    }
+                    if (end + 1 < last.text.size()) last.text.resize(end + 1);
+                    break;
                 }
-                field(age, age_width, c_overlay);
-                const auto retries = c.submission_attempts > 1 && !c.archived ? c.submission_attempts - 1 : 0;
-                field(retries ? fmt_uint(retries) + (retries == 1 ? " retry" : " retries") : "", retry_width, c_yellow);
-                while (!body.empty() && body.back().text.find_first_not_of(' ') == std::string::npos)
-                    body.pop_back();
-                emit("BLOCK", c_mauve, body);
+                lines.push_back(rich_event(timestamp, "BLOCK", c_mauve, body, options,
+                                           kBlockLabelColumn));
             }
             if (c.eligibility_failed)
-                emit("BLOCK", c_red, {{"Eligibility failed at height " + height, c_red}});
+                lines.push_back(rich_event(timestamp, "BLOCK", c_red,
+                    Line{{"Eligibility failed at height " + height, c_red}}, options,
+                    kBlockLabelColumn));
         }
         if (new_candidate)
             block_states_.push_back({c.admission_sequence, c.state, c.submission_attempts});
@@ -2629,7 +2841,7 @@ std::string render_setup_screen(std::string_view state, const ServerConfig& conf
         if (mainnet || live) {
             p.field("Daemon", config.daemon_rpc_host + ":" +
                                   std::to_string(config.daemon_rpc_port), c_text);
-            p.field("Nettype", config.daemon_expected_nettype, c_sky);
+            p.field("Nettype", config.daemon_expected_nettype, c_teal);
             p.field("Wallet", redacted_value(!config.daemon_wallet_address.empty()),
                     c_overlay);
             if (live)

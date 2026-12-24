@@ -204,7 +204,7 @@ def main():
                 check(monitor.wait_for("\x1b[38;2;", 5),
                       "interactive monitor did not render ANSI color display")
                 monitor.write("A")
-                check(monitor.wait_for("Accepted-share notifications On", 5),
+                check(monitor.wait_for("Accepted shares On", 5),
                       "interactive A toggle failed")
                 monitor.write("H")
                 check(monitor.wait_for("Effective rate", 5),

@@ -614,13 +614,40 @@ int main(int argc, char** argv) {
         MP_CHECK(test, value_column(home, "Workers", "2 connected") == pool_col);
         MP_CHECK(test, value_column(home, "Endpoint", "127.0.0.1:41235") == pool_col);
         MP_CHECK(test, value_column(home, "Node", "Synchronized") == pool_col);
+        MP_CHECK(test, value_column(home, "Height", "16276122") == pool_col);
+        MP_CHECK(test, value_column(home, "Difficulty", "1000000000") == pool_col);
         MP_CHECK(test, value_column(home, "Persistence", "Healthy") == pool_col);
         const auto perf_col = value_column(home, "Effective rate", "41.09 g/s");
         MP_CHECK(test, perf_col != std::string::npos);
+        MP_CHECK(test, value_column(home, "Rolling rate", "N/A") == perf_col);
         MP_CHECK(test, value_column(home, "Network rate", "2.1 G g/s") == perf_col);
-        MP_CHECK(test, value_column(home, "Difficulty", "1000000000") == perf_col);
         MP_CHECK(test, value_column(home, "Time to find", "24.7 years") == perf_col);
-        MP_CHECK(test, value_column(home, "Height", "16276122") == perf_col);
+        MP_CHECK(test, value_column(home, "Block reward", "N/A") == perf_col);
+        MP_CHECK(test, value_column(home, "Est. gross/day", "N/A") == perf_col);
+        MP_CHECK(test, value_column(home, "Block effort", "N/A") == perf_col);
+        // Balanced upper columns: exactly seven ordinary rows each, with no
+        // padding rows left under Persistence before Shares/Blocks.
+        {
+            const auto lines = [&] {
+                std::vector<std::string> out;
+                std::istringstream input(home);
+                for (std::string line; std::getline(input, line);) out.push_back(line);
+                return out;
+            }();
+            auto find_row = [&](std::string_view needle) {
+                for (std::size_t i = 0; i < lines.size(); ++i)
+                    if (lines[i].find(needle) != std::string::npos) return i;
+                return lines.size();
+            };
+            const auto first = find_row("-- Pool");
+            const auto next = find_row("-- Shares");
+            MP_CHECK(test, first < next && next - first == 9u);
+            MP_CHECK(test, lines[first].find("-- Performance") != std::string::npos);
+            MP_CHECK(test, find_row("Persistence") == first + 7u);
+            MP_CHECK(test, find_row("Block effort") == first + 7u);
+            MP_CHECK(test, lines[first + 8].empty());
+            MP_CHECK(test, lines[first + 1].find("Shares") == std::string::npos);
+        }
         const auto home80 = strip_ansi(render_panel('H', snapshot, ascii_options(80)));
         const auto workers_col = value_column(home80, "Workers", "2 connected");
         MP_CHECK(test, workers_col != std::string::npos);
@@ -641,8 +668,64 @@ int main(int argc, char** argv) {
         }
     }
 
+    // TST-UI-001: network height color follows authoritative synchronization
+    // status. Presentation thresholds: <=5 blocks behind yellow, >5 red;
+    // target_height=0 is green only when synchronized and neutral otherwise.
+    {
+        Options color_home = ascii_options(100);
+        color_home.color = true;
+        const auto summary = render_summary(snapshot, color_home);
+        MP_CHECK(test, contains_colored(summary, "166;227;161", "16276122"));
+        MP_CHECK(test, !contains_colored(summary, "249;226;175", "16276122"));
+        MP_CHECK(test, !contains_colored(summary, "243;139;168", "16276122"));
+
+        auto slightly = snapshot;
+        slightly.daemon.synchronized = false;
+        slightly.daemon.connected = true;
+        slightly.daemon.daemon_offline = false;
+        slightly.daemon.status_fresh = true;
+        slightly.daemon.observed_height = 16276117; // 5 behind
+        slightly.daemon.target_height = 16276122;
+        const auto slightly_summary = render_summary(slightly, color_home);
+        MP_CHECK(test, contains_colored(slightly_summary, "249;226;175", "16276122"));
+        MP_CHECK(test, !contains_colored(slightly_summary, "243;139;168", "16276122"));
+        const auto slightly_network =
+            strip_ansi(render_panel('N', slightly, ascii_options(80)));
+        MP_CHECK(test, slightly_network.find("Not synchronized") != std::string::npos);
+
+        auto substantially = slightly;
+        substantially.daemon.observed_height = 16276116; // 6 behind
+        const auto substantially_summary = render_summary(substantially, color_home);
+        MP_CHECK(test, contains_colored(substantially_summary, "243;139;168", "16276122"));
+        MP_CHECK(test, !contains_colored(substantially_summary, "249;226;175", "16276122"));
+
+        auto zero_synced = snapshot;
+        zero_synced.daemon.synchronized = true;
+        zero_synced.daemon.observed_height = 16276122;
+        zero_synced.daemon.target_height = 0;
+        MP_CHECK(test, contains_colored(render_summary(zero_synced, color_home),
+                                        "166;227;161", "16276122"));
+
+        auto zero_unsynced = slightly;
+        zero_unsynced.daemon.target_height = 0;
+        zero_unsynced.daemon.observed_height = 16276122;
+        const auto zero_summary = render_summary(zero_unsynced, color_home);
+        MP_CHECK(test, contains_colored(zero_summary, "147;153;178", "16276122"));
+        MP_CHECK(test, !contains_colored(zero_summary, "249;226;175", "16276122"));
+        MP_CHECK(test, !contains_colored(zero_summary, "243;139;168", "16276122"));
+
+        auto no_daemon = snapshot;
+        no_daemon.daemon.present = false;
+        const auto no_daemon_summary = render_summary(no_daemon, color_home);
+        MP_CHECK(test, contains_colored(no_daemon_summary, "147;153;178", "16276122"));
+        MP_CHECK(test, contains_colored(render_panel('N', slightly, color_home),
+                                        "249;226;175", "16276122"));
+        MP_CHECK(test, contains_colored(render_panel('N', substantially, color_home),
+                                        "243;139;168", "16276122"));
+    }
+
     // MP-UI-013: compact Performance reward/effort statistics, estimates,
-    // neutral >100% effort, unavailable N/A and N detailed methodology.
+    // semantic effort colors, unavailable N/A and N detailed methodology.
     {
         PoolTelemetrySnapshot mining = snapshot;
         mining.network.difficulty = "8";
@@ -690,10 +773,13 @@ int main(int argc, char** argv) {
         MP_CHECK(test, contains_colored(colored_summary, "166;227;161", "0.09 XWP"));
         MP_CHECK(test, contains_colored(colored_summary, "137;180;250", "419.78 XWP"));
         MP_CHECK(test, contains_colored(colored_summary, "137;180;250", "18.5 s"));
-        MP_CHECK(test, contains_colored(colored_summary, "205;214;244",
-                                        "67% \u00b7 avg 98%"));
-        MP_CHECK(test, !contains_colored(colored_summary, "243;139;168",
-                                         "67% \u00b7 avg 98%"));
+        const auto colored_home = render_summary(snapshot, colored_mining);
+        MP_CHECK(test, contains_colored(colored_home, "148;226;213", "2.1 G g/s"));
+        MP_CHECK(test, contains_colored(colored_home, "148;226;213", "1000000000"));
+        MP_CHECK(test, contains_colored(colored_summary, "166;227;161", "67%"));
+        MP_CHECK(test, contains_colored(colored_summary, "166;227;161", "98%"));
+        MP_CHECK(test, !contains_colored(colored_summary, "249;226;175", "67%"));
+        MP_CHECK(test, !contains_colored(colored_summary, "243;139;168", "67%"));
 
         // Reward changes are reflected without hardcoded defaults.
         PoolTelemetrySnapshot changed_reward = mining;
@@ -704,7 +790,9 @@ int main(int argc, char** argv) {
         MP_CHECK(test, changed_home.find("0.09 XWP") == std::string::npos);
         MP_CHECK(test, changed_home.find("419.78 XWP") == std::string::npos);
 
-        // Exceeding 100% effort is normal probabilistic behavior, not a fault.
+        // Block effort colors are independent per current/average value:
+        // <100% green, 100..200% yellow, >200% red. They describe statistical
+        // mining luck, never application faults.
         PoolTelemetrySnapshot high_effort = mining;
         high_effort.blocks.current_effort_ratio = 1.50;
         const auto high_summary =
@@ -712,12 +800,48 @@ int main(int argc, char** argv) {
         MP_CHECK(test, line_contains_both(high_summary, "Block effort",
                                           "150% - avg 98%"));
         const auto colored_high = render_summary(high_effort, colored_mining);
-        MP_CHECK(test, contains_colored(colored_high, "205;214;244",
-                                        "150% \u00b7 avg 98%"));
-        MP_CHECK(test, !contains_colored(colored_high, "243;139;168",
-                                         "150% \u00b7 avg 98%"));
-        MP_CHECK(test, !contains_colored(colored_high, "249;226;175",
-                                         "150% \u00b7 avg 98%"));
+        MP_CHECK(test, contains_colored(colored_high, "249;226;175", "150%"));
+        MP_CHECK(test, contains_colored(colored_high, "166;227;161", "98%"));
+        MP_CHECK(test, !contains_colored(colored_high, "243;139;168", "150%"));
+
+        PoolTelemetrySnapshot unlucky = mining;
+        unlucky.blocks.current_effort_ratio = 0.999;
+        unlucky.blocks.average_effort_ratio = 2.001;
+        const auto colored_unlucky = render_summary(unlucky, colored_mining);
+        MP_CHECK(test, contains_colored(colored_unlucky, "166;227;161", "100%"));
+        MP_CHECK(test, contains_colored(colored_unlucky, "243;139;168", "200%"));
+        const auto unlucky_summary =
+            strip_ansi(render_summary(unlucky, ascii_options(100)));
+        MP_CHECK(test, line_contains_both(unlucky_summary, "Block effort",
+                                          "100% - avg 200%"));
+
+        PoolTelemetrySnapshot boundaries = mining;
+        boundaries.blocks.current_effort_ratio = 0.5;
+        boundaries.blocks.average_effort_ratio = 1.0;
+        const auto colored_low = render_summary(boundaries, colored_mining);
+        MP_CHECK(test, contains_colored(colored_low, "166;227;161", "50%"));
+        MP_CHECK(test, contains_colored(colored_low, "249;226;175", "100%"));
+        boundaries.blocks.current_effort_ratio = 1.0;
+        boundaries.blocks.average_effort_ratio = 2.0;
+        const auto colored_edges = render_summary(boundaries, colored_mining);
+        MP_CHECK(test, contains_colored(colored_edges, "249;226;175", "100%"));
+        MP_CHECK(test, contains_colored(colored_edges, "249;226;175", "200%"));
+        boundaries.blocks.current_effort_ratio = 2.0;
+        boundaries.blocks.average_effort_ratio.reset();
+        const auto colored_unknown = render_summary(boundaries, colored_mining);
+        MP_CHECK(test, contains_colored(colored_unknown, "249;226;175", "200%"));
+        MP_CHECK(test, contains_colored(colored_unknown, "147;153;178", "N/A"));
+        // Detailed N uses the same independent effort colors.
+        PoolTelemetrySnapshot split_effort = mining;
+        split_effort.blocks.current_effort_ratio = 0.5;
+        split_effort.blocks.average_effort_ratio = 2.5;
+        Options colored_detail_effort = colored_mining;
+        colored_detail_effort.compact = false;
+        colored_detail_effort.verbosity = 2;
+        const auto colored_detail_n =
+            render_panel('N', split_effort, colored_detail_effort);
+        MP_CHECK(test, contains_colored(colored_detail_n, "166;227;161", "50%"));
+        MP_CHECK(test, contains_colored(colored_detail_n, "243;139;168", "250%"));
 
         // Unavailable authoritative data stays N/A rather than fabricated.
         const auto missing_stats =
@@ -798,6 +922,32 @@ int main(int argc, char** argv) {
         MP_CHECK(test, mainnet_blocks.find("MOCK") == std::string::npos);
     }
 
+    // TST-UI-001R2: H/Overview is byte-identical to the periodic summary in both
+    // density modes and all supported widths; Help uses the shared labels.
+    for (const unsigned width : {80u, 100u, 120u}) {
+        for (const bool compact_mode : {true, false}) {
+            auto parity_options = ascii_options(width);
+            parity_options.compact = compact_mode;
+            MP_CHECK(test, render_panel('H', snapshot, parity_options) ==
+                               render_summary(snapshot, parity_options));
+        }
+    }
+    {
+        auto compact_mode = ascii_options(100);
+        compact_mode.compact = true;
+        auto detailed_mode = ascii_options(100);
+        detailed_mode.compact = false;
+        const auto compact_text = strip_ansi(render_summary(snapshot, compact_mode));
+        const auto detailed_text = strip_ansi(render_summary(snapshot, detailed_mode));
+        MP_CHECK(test, compact_text != detailed_text);
+        const auto help = strip_ansi(render_panel('?', snapshot, detailed_mode));
+        MP_CHECK(test, help.find("Overview") != std::string::npos &&
+                           help.find("Overview and performance") == std::string::npos &&
+                           help.find("Accepted shares") != std::string::npos &&
+                           help.find("New jobs") != std::string::npos &&
+                           help.find("Verbosity") != std::string::npos &&
+                           help.find("Display") != std::string::npos);
+    }
     // MP-MOCHA-012 compact home: four clean groups, concise fields, adaptive
     // columns and critical state visibility without engineering details.
     {
@@ -1103,22 +1253,144 @@ int main(int argc, char** argv) {
         render_panel('N', no_difficulty, ascii_options(80)));
     MP_CHECK(test, network_missing.find("N/A (difficulty unavailable)") ==
                      std::string::npos);
-    MP_CHECK(test, network_missing.find("Network rate") == std::string::npos);
-    MP_CHECK(test, network_missing.find("Difficulty") == std::string::npos);
+    MP_CHECK(test, network_missing.find("Network rate") != std::string::npos);
+    MP_CHECK(test, network_missing.find("Difficulty") != std::string::npos);
+    const bool missing_network_balanced =
+        line_contains_both(network_missing, "Difficulty", "N/A") &&
+        line_contains_both(network_missing, "Network rate", "N/A") &&
+        line_contains_both(network_missing, "Time to find", "N/A");
+    MP_CHECK(test, missing_network_balanced);
     PoolTelemetrySnapshot no_pool_rate = snapshot;
     no_pool_rate.estimated_graphrate_average = 0.0;
     const auto network_no_rate = strip_ansi(
         render_panel('N', no_pool_rate, ascii_options(80)));
     MP_CHECK(test, network_no_rate.find("N/A (pool graph rate unavailable)") ==
                      std::string::npos);
-    MP_CHECK(test, network_no_rate.find("Time to find") == std::string::npos);
+    MP_CHECK(test, network_no_rate.find("Time to find") != std::string::npos);
+    const bool missing_time_to_find =
+        line_contains_both(network_no_rate, "Time to find", "N/A");
+    MP_CHECK(test, missing_time_to_find);
     PoolTelemetrySnapshot bad_difficulty = snapshot;
     bad_difficulty.network.difficulty = "not-a-number";
     const auto network_bad = strip_ansi(
         render_panel('N', bad_difficulty, ascii_options(80)));
     MP_CHECK(test, network_bad.find("N/A (difficulty unavailable)") ==
                      std::string::npos);
-    MP_CHECK(test, network_bad.find("Network rate") == std::string::npos);
+    const bool invalid_difficulty_na =
+        line_contains_both(network_bad, "Difficulty", "N/A") &&
+        line_contains_both(network_bad, "Network rate", "N/A");
+    MP_CHECK(test, invalid_difficulty_na);
+
+    // TST-UI-001R1: compact Network panel balance, semantic colors and
+    // documented RPC latency thresholds.
+    {
+        Options colored_network = ascii_options(80);
+        colored_network.color = true;
+        const auto colored = render_panel('N', snapshot, colored_network);
+        MP_CHECK(test, contains_colored(colored, "166;227;161", "Synchronized"));
+        MP_CHECK(test, contains_colored(colored, "166;227;161", "16276122"));
+        MP_CHECK(test, contains_colored(colored, "166;227;161", "4.2 ms"));
+        MP_CHECK(test, contains_colored(colored, "148;226;213", "1000000000"));
+        MP_CHECK(test, contains_colored(colored, "148;226;213", "2.1 G g/s"));
+        MP_CHECK(test, contains_colored(colored, "137;180;250", "24.7 years"));
+        const auto plain = strip_ansi(colored);
+        MP_CHECK(test, line_contains_both(plain, "Node", "Network"));
+        MP_CHECK(test, line_contains_both(plain, "Status", "Difficulty"));
+        MP_CHECK(test, line_contains_both(plain, "Height", "Network rate"));
+        MP_CHECK(test, line_contains_both(plain, "RPC latency", "Time to find"));
+        MP_CHECK(test, plain.find("Work") == std::string::npos);
+        MP_CHECK(test, !line_contains_both(plain, "Height", "Time to find"));
+
+        auto elevated = snapshot;
+        elevated.daemon.rpc_latency_last_ns = 12'000'000;
+        const auto elevated_colored = render_panel('N', elevated, colored_network);
+        MP_CHECK(test, contains_colored(elevated_colored, "249;226;175", "12.0 ms"));
+        auto severe = snapshot;
+        severe.daemon.rpc_latency_last_ns = 60'000'000;
+        const auto severe_colored = render_panel('N', severe, colored_network);
+        MP_CHECK(test, contains_colored(severe_colored, "243;139;168", "60.0 ms"));
+
+        // TST-UI-001R3 (AUDIT-001 L-1): exact latency boundaries. <= 5 ms is healthy
+        // (green), > 5 ms and < 50 ms elevated (yellow), >= 50 ms severe (red).
+        struct LatencyCase { std::uint64_t ns; const char* text; const char* rgb; };
+        for (const auto& item : {LatencyCase{4'999'999, "5.0 ms", "166;227;161"},
+                                 LatencyCase{5'000'000, "5.0 ms", "166;227;161"},
+                                 LatencyCase{5'000'001, "5.0 ms", "249;226;175"},
+                                 LatencyCase{49'999'999, "50.0 ms", "249;226;175"},
+                                 LatencyCase{50'000'000, "50.0 ms", "243;139;168"}}) {
+            auto boundary = snapshot;
+            boundary.daemon.rpc_latency_last_ns = item.ns;
+            MP_CHECK(test, contains_colored(render_panel('N', boundary, colored_network),
+                                            item.rgb, item.text));
+        }
+
+        // TST-UI-001R3 (AUDIT-001 M-1): share and block counters are exact and grouped
+        // with commas from 10,000; smaller counts stay plain; heights and difficulty
+        // keep exact digits.
+        {
+            auto large = snapshot;
+            large.pool.accepted_shares = 1'234'567;
+            large.pool.rejected_shares = 12'345;
+            large.pool.stale_shares = 9'999;
+            large.pool.duplicate_submissions = 10'000;
+            large.blocks.confirmed_blocks = 10'001;
+            large.blocks.matured_blocks = 123'456;
+            large.blocks.orphaned_blocks = 9'999;
+            for (const bool detailed_mode : {false, true}) {
+                Options grouped = ascii_options(100);
+                grouped.compact = !detailed_mode;
+                for (const char key : {'H', 'S'}) {
+                    const auto text = strip_ansi(render_panel(key, large, grouped));
+                    MP_CHECK(test, text.find("1,234,567") != std::string::npos);
+                    MP_CHECK(test, text.find("12,345") != std::string::npos);
+                    MP_CHECK(test, text.find("1234567") == std::string::npos);
+                    MP_CHECK(test, text.find("12345 ") == std::string::npos);
+                    MP_CHECK(test, text.find("9999 (") != std::string::npos);
+                    MP_CHECK(test, text.find("9,999 (") == std::string::npos);
+                    if (key == 'H') {
+                        MP_CHECK(test, text.find("10,001") != std::string::npos);
+                        MP_CHECK(test, text.find("123,456") != std::string::npos);
+                        MP_CHECK(test, text.find("16276122") != std::string::npos);
+                        MP_CHECK(test, text.find("16,276,122") == std::string::npos);
+                    }
+                    if (key == 'S' && detailed_mode)
+                        MP_CHECK(test, text.find("10,000") != std::string::npos);
+                }
+            }
+            // The wire/JSON snapshot keeps exact undelimited integers.
+            const auto json = format_pool_telemetry_json(large);
+            MP_CHECK(test, json.find("\"accepted_shares\":1234567") != std::string::npos);
+            MP_CHECK(test, json.find("1,234,567") == std::string::npos);
+        }
+
+        auto degraded = snapshot;
+        degraded.daemon.state = "degraded";
+        const auto degraded_colored = render_panel('N', degraded, colored_network);
+        MP_CHECK(test, contains_colored(degraded_colored, "249;226;175", "Degraded"));
+
+        auto missing = no_difficulty;
+        missing.daemon.present = false;
+        missing.daemon.connected = false;
+        const auto missing_colored = render_panel('N', missing, colored_network);
+        MP_CHECK(test, contains_colored(missing_colored, "147;153;178", "Not attached"));
+        MP_CHECK(test, contains_colored(missing_colored, "147;153;178", "N/A"));
+
+        auto substantial = snapshot;
+        substantial.daemon.synchronized = false;
+        substantial.daemon.observed_height = 16276100;
+        substantial.daemon.target_height = 16276122;
+        substantial.daemon.status_fresh = true;
+        substantial.daemon.connected = true;
+        substantial.daemon.daemon_offline = false;
+        const auto substantial_colored = render_panel('N', substantial, colored_network);
+        MP_CHECK(test, contains_colored(substantial_colored, "243;139;168", "Not synchronized"));
+        MP_CHECK(test, contains_colored(substantial_colored, "243;139;168", "16276122"));
+        auto slight = substantial;
+        slight.daemon.observed_height = 16276118;
+        const auto slight_colored = render_panel('N', slight, colored_network);
+        MP_CHECK(test, contains_colored(slight_colored, "249;226;175", "Not synchronized"));
+        MP_CHECK(test, contains_colored(slight_colored, "249;226;175", "16276122"));
+    }
 
     const auto storage = strip_ansi(render_panel('P', snapshot, ascii_options(80)));
     MP_CHECK(test, storage.find("Healthy") != std::string::npos);
@@ -1253,7 +1525,10 @@ int main(int argc, char** argv) {
     MP_CHECK(test, attempt.size() == 1);
     MP_CHECK(test, attempt[0].find("Submit attempted") != std::string::npos);
     MP_CHECK(test, strip_ansi(attempt[0]).find("0 conf.") == std::string::npos);
-    MP_CHECK(test, strip_ansi(attempt[0]).find("fc5cc399\u2026") != std::string::npos);
+    MP_CHECK(test, strip_ansi(attempt[0]).find("fc5cc3995\u2026") != std::string::npos);
+    MP_CHECK(test, attempt[0].find("\033[38;2;147;153;178m12:00:01\033[0m  "
+                                   "\033[38;2;203;166;247mBLOCK\033[0m  "
+                                   "\033[38;2;205;214;244m73") != std::string::npos);
     MP_CHECK(test, strip_ansi(attempt[0]).find("1 retry") != std::string::npos);
     candidate.submission_attempts = 3;
     const auto retry = block_tracker.diff(block_change, rich, "12:00:02");
@@ -1298,12 +1573,12 @@ int main(int argc, char** argv) {
     record.submission_attempts = 0;
     const auto restored = lifecycle.diff(transition, rich, "12:00:09");
     MP_CHECK(test, restored.size() == 1);
-    MP_CHECK(test, restored[0].find("\033[38;2;166;227;161m\u2713 Restored \u00b7 1 conf.\033[0m") != std::string::npos);
+    MP_CHECK(test, restored[0].find("\033[38;2;166;227;161m\u2713 Restored 1 conf.\033[0m") != std::string::npos);
     MP_CHECK(test, strip_ansi(restored[0]).find("age ") == std::string::npos);
     MP_CHECK(test, strip_ansi(restored[0]).find("retry") == std::string::npos);
 
     // Block cells retain their visible positions across lifecycle and missing values.
-    for (const unsigned width : {80u, 100u}) {
+    for (const unsigned width : {80u, 100u, 120u}) {
         Options aligned = rich;
         aligned.width = width;
         auto next = snapshot;
@@ -1318,8 +1593,8 @@ int main(int argc, char** argv) {
                 if ((static_cast<unsigned char>(line[i]) & 0xc0) != 0x80) ++cells;
             return cells;
         };
-        const std::string hash_token = width == 100 ?
-            "fc5cc39955a03731126ffe503\u2026" : "fc5cc399\u2026";
+        const std::string hash_token = width >= 100 ?
+            "fc5cc39955a03731\u2026" : "fc5cc3995\u2026";
         std::size_t outcome_column = 0, hash_column = 0, age_column = 0;
         for (const auto state : {"accepted", "confirmed", "matured", "rejected"}) {
             block.state = state;
@@ -1333,7 +1608,7 @@ int main(int argc, char** argv) {
             const std::string expected_outcome =
                 block.state == std::string("accepted") ? "Daemon accepted" :
                 block.state == std::string("confirmed") ? "\u2713 1 confirmation" :
-                block.state == std::string("matured") ? "\u2713 Matured \u00b7 60 conf." :
+                block.state == std::string("matured") ? "\u2713 Matured 60 conf." :
                 "Daemon rejected";
             const auto outcome = column(line, expected_outcome);
             const auto hash = column(line, hash_token);
@@ -1347,9 +1622,9 @@ int main(int argc, char** argv) {
             }
             MP_CHECK(test, outcome == outcome_column &&
                            hash == hash_column && age == age_column);
-            MP_CHECK(test, hash_column - outcome_column == 22u);
+            MP_CHECK(test, hash_column - outcome_column == 20u);
         }
-        MP_CHECK(test, display_width(hash_token) == (width == 100 ? 26u : 9u));
+        MP_CHECK(test, display_width(hash_token) == (width >= 100 ? 17u : 10u));
 
         const auto check_confirmed = [&](std::uint64_t count, std::string_view expected) {
             auto before = snapshot;

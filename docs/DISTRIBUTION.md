@@ -200,3 +200,27 @@ See [INSTALLATION.md](INSTALLATION.md) and [QUICK-START.md](QUICK-START.md) for
 operator steps. Historical evidence is in `docs/receipts/mp-010c/` and
 `docs/receipts/mp-010d/` (private provenance archive); release asset hashes and verification are recorded in
 the release assets and `build-receipt.json`.
+
+## Release link maintenance
+
+The GitHub release page is the authoritative download location. Keep
+version-specific links in `README.md`, `docs/INSTALLATION.md`,
+`docs/RELEASE-NOTES-0.1.0.md` and `packaging/README-*.md` so every published
+package remains reproducible. Do not use `releases/latest/download` while only
+pre-releases exist.
+
+Before publishing a release:
+
+1. Build and verify both platform packages, the corresponding source and the
+   provenance archive; publish them under the new tag.
+2. Update the release tag in `README.md`, `docs/INSTALLATION.md`,
+   `docs/RELEASE-NOTES-0.1.0.md` and `packaging/README-*.md`. The validation
+   script reads the current tag from `README.md` and rejects outdated tags
+   elsewhere.
+3. Run `python3 -I docs/showcase-001/check_showcase.py` and
+   `python3 -I tools/check_public_links.py --online` with a GitHub token.
+4. Confirm the release is marked pre-release for Early Access (or latest stable
+   for 1.0), that all five assets exist, and that the companion-product link is
+   intact.
+5. For 1.0, update the Early Access and qualification wording in the README,
+   release notes and release gates before publishing as a stable release.

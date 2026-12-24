@@ -26,7 +26,7 @@ presentation only. Not user documentation.
   [PERFORMANCE.md](../PERFORMANCE.md). `comparison.svg` draws bars from zero on a
   linear scale per row, so the CPU trade-off is drawn as the longer bar.
 - Console images are rendered from the retained synthetic MOCK previews under
-  `docs/previews/mp009/`. They are labeled as illustrative and are not
+  `docs/previews/mp-ui-011r2/`. They are labeled as illustrative and are not
   measurements.
 - Diagrams are drawn on narrow canvases so their text stays legible when a phone
   scales them to the column width.
@@ -57,5 +57,9 @@ daemon.
 - Required content is present: one Early Access notice, the network-safety
   warning, license, the companion miner link and the download links.
 
-Not checked: external URLs, GitHub's own renderer, or anything that needs a
-build, daemon, GPU, miner or mainnet.
+Not checked by `check_showcase.py`: external URLs, GitHub's own renderer, or
+anything that needs a build, daemon, GPU, miner or mainnet.
+
+`tools/check_public_links.py` extends the local checks to every Markdown file
+and validates release tags and assets. Run it with `--online` and a GitHub token
+before publishing a release; CI runs both scripts in the `docs-links` job.

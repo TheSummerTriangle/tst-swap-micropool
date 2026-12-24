@@ -47,6 +47,8 @@ PACKAGE_DOCS = (
     "docs/TROUBLESHOOTING.md",
     "docs/LICENSE-AUDIT.md",
     "docs/RELEASE-NOTES-0.1.0.md",
+    "docs/PERFORMANCE.md",
+    "docs/TST-UI-001-MOCHA-DESIGN.md",
 )
 LICENSES = {
     "LICENSE": "LICENSE",

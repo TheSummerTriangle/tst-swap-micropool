@@ -79,6 +79,8 @@ Documentation:
   docs/SERVER-CONFIGURATION.md  every flag, default and validation rule
   docs/DISTRIBUTION.md          package contract and release boundaries
   docs/RELEASE-NOTES-0.1.0.md   release highlights and measured comparison
+  docs/PERFORMANCE.md           measured comparison and performance method
+  docs/TST-UI-001-MOCHA-DESIGN.md shared console design contract
   docs/TROUBLESHOOTING.md       common problems and what to try
   docs/RELEASE-GATES.md         open qualification gates
   docs/QUALIFICATION-HISTORY.md dated qualification and gate record

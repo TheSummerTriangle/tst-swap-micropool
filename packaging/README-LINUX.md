@@ -1,4 +1,4 @@
-TST Swap MicroPool 0.1.0-early-access (Revision 4) - Linux x86_64
+TST Swap MicroPool 0.1.0-early-access (Revision 5) - Linux x86_64
 
 Self-hosted solo mining for Swap (XWP). Native, lightweight, headless pool with
 an optional Catppuccin Mocha terminal console, setup wizard and read-only
@@ -6,9 +6,12 @@ telemetry monitor. No account, cloud service, developer fee or private-key
 custody.
 
 This is an unsigned 0.1.0-early-access package built from the verified release
-source revision. Revision 4 adds the MP-REL-003 mainnet synchronization startup hotfix and bounded reconciliation retry gating on top of Revision 3. It is not production-ready: full Windows qualification,
-seven-day endurance, restart/reorg/failure drills and physical power-loss
-qualification remain open. See docs/RELEASE-GATES.md.
+source revision. Revision 5 adds the unified Mocha dashboard and console presentation
+with audit-remediation fixes, retaining Revision 4's MP-REL-003 mainnet
+synchronization startup hotfix and bounded reconciliation retry gating. It is not
+production-ready: full Windows qualification, seven-day endurance,
+restart/reorg/failure drills and physical power-loss qualification remain open.
+See docs/RELEASE-GATES.md.
 
 Quick start:
   mkdir tst-swap-micropool
@@ -30,7 +33,7 @@ an explicit `--live-submit-blocks` opt-in for block submission.
 See docs/MAINNET-DEPLOYMENT.md before any cutover.
 
 Downloads (release page):
-  https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access-r4
+  https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access-r5
   Linux:  tst-swap-micropool-linux-x86_64.tar.zst
   Windows: tst-swap-micropool-win64.zip
   Source: tst-swap-micropool-corresponding-source.tar.zst

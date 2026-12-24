@@ -5,15 +5,15 @@ TST Swap MicroPool is a folder you extract. There is no installer, no service an
 You choose where your configuration and database live.
 
 > [!NOTE]
-> **Revision 4 (`0.1.0-early-access-r4`)** is an unsigned preview, not production-ready; open gates are in [Release gates](RELEASE-GATES.md).
+> **Revision 5 (`0.1.0-early-access-r5`)** is an unsigned preview, not production-ready; open gates are in [Release gates](RELEASE-GATES.md).
 > To build from source instead, see [Distribution](DISTRIBUTION.md).
 
 ## Download
 
-- **[Linux x86_64: tst-swap-micropool-linux-x86_64.tar.zst](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r4/tst-swap-micropool-linux-x86_64.tar.zst)**
-- **[Windows x64: tst-swap-micropool-win64.zip](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r4/tst-swap-micropool-win64.zip)**
+- **[Linux x86_64: tst-swap-micropool-linux-x86_64.tar.zst](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r5/tst-swap-micropool-linux-x86_64.tar.zst)**
+- **[Windows x64: tst-swap-micropool-win64.zip](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r5/tst-swap-micropool-win64.zip)**
 
-`SHA256SUMS`, the provenance ZIP (build receipt, source manifest, verification reports) and the corresponding source are on the [release page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access-r4).
+`SHA256SUMS`, the provenance ZIP (build receipt, source manifest, verification reports) and the corresponding source are on the [release page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access-r5).
 Each package also contains its own `SHA256SUMS` and `manifest.json`.
 
 ## Requirements
@@ -30,7 +30,7 @@ Each package also contains its own `SHA256SUMS` and `manifest.json`.
 ## Verify the package
 
 Compare the SHA-256 of the downloaded archive with the release
-[`SHA256SUMS`](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r4/SHA256SUMS). If it differs,
+[`SHA256SUMS`](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r5/SHA256SUMS). If it differs,
 delete it and download it again.
 
 ```sh

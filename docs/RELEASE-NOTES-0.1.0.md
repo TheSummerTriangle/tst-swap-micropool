@@ -1,11 +1,13 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# TST Swap MicroPool 0.1.0 Early Access release notes — Revision 4
+# TST Swap MicroPool 0.1.0 Early Access release notes — Revision 5
 
 TST Swap MicroPool is a self-hosted, native, lightweight personal solo-mining
-pool for Swap (XWP), designed to pair with TST Swap Miner. **Revision 4**
-(`v0.1.0-early-access-r4`) is the mainnet synchronization startup hotfix on top
-of Revision 3. It remains an unsigned preview: not production-ready, not
-release-signed and accompanied by the open qualification gates recorded in
+pool for Swap (XWP), designed to pair with TST Swap Miner. **Revision 5**
+(`v0.1.0-early-access-r5`) packages the unified Mocha dashboard and console
+presentation with its audit-remediation fixes on top of Revision 4's MP-REL-003
+mainnet synchronization startup hotfix and bounded reconciliation retry gating.
+It remains an unsigned preview: not production-ready, not release-signed and
+accompanied by the open qualification gates recorded in
 [RELEASE-GATES.md](RELEASE-GATES.md).
 
 Mainnet mining needs your own synchronized Swap node; see [Set up your Swap node](NODE-SETUP.md).
@@ -13,11 +15,34 @@ Mainnet mining needs your own synchronized Swap node; see [Set up your Swap node
 ## Downloads
 
 Packages, `SHA256SUMS`, the provenance ZIP and the corresponding source are on the
-[release page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access-r4).
+[release page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access-r5).
 The provenance ZIP contains the build receipt, source manifest, verification reports and qualification disclosures.
-Both platform packages are built from the same verified source revision. Each
+Both platform packages use the verified UI-001R3 production binaries and are
+built from the same verified production source revision. Each
 package contains its own `manifest.json`, `SHA256SUMS`, operator documentation,
 licenses and retained mock fixtures.
+
+## What changed in Revision 5 (TST-UI-001)
+
+- **Unified Mocha dashboard and console presentation.** The Overview (`H`)
+  renders the same shared structured dashboard as periodic summaries and
+  shutdown output, with compact and detailed modes, aligned Pool/Performance
+  and Shares/Blocks sections, consistent semantic colors, shared Help labels
+  (`Overview`, `Accepted shares`, `New jobs`, `Verbosity`, `Display`) and
+  matching notification feedback on both platforms.
+- **Independent audit remediation.** Share and block counters group from
+  10,000; RPC latency 5 ms is healthy; block effort and height-sync colors are
+  display-only derivations of existing telemetry; a dangling-pointer warning in
+  panel rendering was removed. Regression tests cover each finding, and the
+  gallery and pre-existing-issues record are retained in the documentation
+  receipts.
+- **Windows console regression correction.** The native Windows console CLI
+  test expectation was aligned with the unified `Accepted shares On` feedback.
+  This was a test-only source change; production code and the verified package
+  binaries are unchanged. Final-revision Linux and Windows CI passed.
+- **Retained Revision 4 reliability fixes.** The MP-REL-003 mainnet
+  synchronization startup hotfix and bounded reconciliation retry gating remain
+  included.
 
 ## What changed in Revision 4 (MP-REL-003)
 
@@ -87,6 +112,22 @@ essentially unchanged. All 136 shares in the MicroPool window were accepted and
 campaign, endurance run or production qualification**. Full table, method and
 sources: [PERFORMANCE.md](PERFORMANCE.md).
 
+## Live smoke observation (2026-12-24)
+
+A 5-cycle live smoke on the exact UI-001 qualification packages ran for 335 s on
+one Windows RTX 3080 12 GB miner paired with the upgraded Polaris MicroPool:
+
+- 128 shares accepted by both miner and pool, 0 rejected and 0 stale; 14 pool
+  blocks confirmed; miner 4,614 graphs completed at 13.724 g/s.
+- Guardian remained armed with the GPU power limit unchanged; configuration,
+  database integrity and live service processes were preserved.
+- Two pre-smoke transport errors from aborted clean-start attempts occurred
+  before the smoke session and remained constant across all five cycles.
+
+This is a short smoke and deployment check, not an endurance or production
+qualification. The tested production source is the UI-001R3 revision; the
+subsequent test-only Windows assertion change does not alter package binaries.
+
 ## 24-hour live observation (2026-12-22)
 
 An owner-confirmed 24-hour live mainnet observation ran from
@@ -111,7 +152,7 @@ Revision 3 package was not the miner build under test. Details:
 - **Linux x86_64:** Release CI runs the complete test suite; package integrity
   and bounded package smoke pass. This is the primary development platform.
 - **Windows x64:** native MSVC x64 Release build, essential Windows regression
-  checks and native package smoke pass in CI. Full Windows qualification remains
+  checks, final-revision Windows CI and native package smoke pass. Full Windows qualification remains
   open (clean Debug build, warning-free acceptance, the full Windows test suite,
   applicable sanitizer and qualification runs and independent receipt review).
 - **Endurance and production qualification remain open:** seven-day endurance,

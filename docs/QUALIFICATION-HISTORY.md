@@ -881,3 +881,28 @@ records and persistence.
 - This is a synchronization/reliability hotfix observation, not a new
   endurance, Windows full-qualification or production-readiness qualification.
   All previously open gates remain open as recorded in `docs/RELEASE-GATES.md`.
+
+## TST-UI-001R3 update (console qualification and live smoke)
+
+The unified Mocha dashboard and console presentation, including independent
+audit remediation, was merged as development revision
+`8b373520e3be3dbcd3314fda6973c10434182ff3` on top of the Revision 4 source.
+Production binaries were built from the approved UI-001R3 source
+`c3cd6ce6d10f42b5129c913d6798ce71ceba16bc`; the only subsequent source change is
+the test-only Windows console CLI assertion correction `30ab16d`, which aligns
+the test with the `Accepted shares On` console contract and changes no
+production code.
+
+- Linux CI complete suite passed (6m56s) and Windows CI passed (10m27s) on the
+  final test revision, including `mp-windows-console-cli` and native Windows
+  package build/verification.
+- Offline/package verification: 70/70 CPU tests; Linux package verification
+  `2,840` checks and native Windows verification `2,899` checks passed;
+  corresponding source and feature markers passed.
+- Local deployment preserved configuration, database integrity, GPU power limit
+  and running services. A 5-cycle, 335 s live smoke accepted 128 shares with
+  0 rejected and 0 stale, confirmed 14 blocks, and observed 4,614 graphs at
+  13.724 g/s on one RTX 3080 12 GB.
+- This is a short smoke and deployment check, not an endurance, seven-day
+  MP-011, physical power-loss or full Windows qualification. All previously
+  open gates remain open as recorded in `docs/RELEASE-GATES.md`.

@@ -425,7 +425,8 @@ Both products use the same operator-facing names and confirmation text:
 ## 13. TST-UI-001R3 audit remediation (clarifications only)
 
 R3 resolves the findings of the independent TST-UI-001-AUDIT-001 review
-([`receipts/tst-ui-001-audit-001`](receipts/tst-ui-001-audit-001/README.md)). It
+([`receipts/tst-ui-001-audit-001`](https://github.com/TheSummerTriangle/tst-swap-miner/blob/main/docs/receipts/tst-ui-001-audit-001/README.md),
+published in the companion TST Swap Miner repository). It
 adds no feature and changes no panel; each item restates an existing rule that
 the R0–R2 implementation did not meet.
 

@@ -73,7 +73,8 @@ For contributors and reviewers.
 | [Release gates](RELEASE-GATES.md) | Status at a glance and the gates still open |
 | [Qualification history](QUALIFICATION-HISTORY.md) | Every gate update, oldest first, with the evidence each cites |
 | [Console previews](MP-009-CONSOLE-PREVIEWS.md) | Synthetic console captures at 40, 60, 80 and 100 columns; raw files are in [previews/mp009](previews/mp009/) |
-| Qualification receipts | Not published in this repository. Pages that name a `docs/receipts/…` path point to the private qualification archive. Each release's provenance ZIP carries the build receipt, manifest and verification reports |
+| [Unified Mocha design](TST-UI-001-MOCHA-DESIGN.md), [screenshots](TST-UI-001-SCREENSHOTS.md), [R1 gallery](TST-UI-001R1-GALLERY.md), [R2 gallery](TST-UI-001R2-GALLERY.md) | Shared dashboard design and captured screen galleries; shared screenshot receipts are published in the [TST Swap Miner repository](https://github.com/TheSummerTriangle/tst-swap-miner/tree/main/docs/receipts) |
+| Qualification receipts | Not published in this repository. Pages that name a `docs/receipts/…` path point to the private qualification archive. Shared TST-UI screenshot receipts are published in the [TST Swap Miner repository](https://github.com/TheSummerTriangle/tst-swap-miner/tree/main/docs/receipts). Each release's provenance ZIP carries the build receipt, manifest and verification reports |
 
 ## Maintainer records
 

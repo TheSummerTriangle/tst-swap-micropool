@@ -157,7 +157,17 @@ for m in re.finditer(r"\b(MP|W|AUD|RC)-\d+[A-Z0-9-]*|(?i:\bmission\b)", strip_co
 if len(re.findall(r"\[!(?:IMPORTANT|WARNING|NOTE|CAUTION)\]", readme)) != 1:
     fails.append("README must carry exactly one status notice")
 RELEASE = "https://github.com/TheSummerTriangle/tst-swap-micropool/releases"
-TAG = "v0.1.0-early-access-r5"
+tag_match = re.search(re.escape(RELEASE) + r"/tag/(v[0-9A-Za-z._-]+)", readme)
+TAG = tag_match.group(1) if tag_match else "__missing__"
+if not tag_match:
+    fails.append("README missing current release page link")
+version_match = re.search(
+    r'version\s*=\s*"([^"]+)"',
+    (ROOT / "include/tst/micropool/version.hpp").read_text(encoding="utf-8"),
+)
+VERSION = version_match.group(1) if version_match else "__missing__"
+if not version_match:
+    fails.append("version.hpp missing version string")
 required = [
     (r"(?i)not yet production-ready", "development status"),
     (r"(?i)never expose its port to the internet", "network safety warning"),
@@ -173,7 +183,7 @@ required = [
     (re.escape(f"{RELEASE}/download/{TAG}/tst-swap-micropool-provenance.zip"), "provenance ZIP link"),
     (re.escape(f"{RELEASE}/download/{TAG}/tst-swap-micropool-corresponding-source.tar.zst"), "corresponding source link"),
     (re.escape(f"{RELEASE}/tag/{TAG}"), "release page link"),
-    (re.escape("0.1.0-early-access"), "Early Access version"),
+    (re.escape(VERSION), "Early Access version"),
     (r"docs/assets/showcase/banner\.svg", "banner asset"),
     (r"docs/assets/showcase/architecture\.svg", "architecture asset"),
     (r"docs/assets/showcase/comparison\.svg", "comparison asset"),

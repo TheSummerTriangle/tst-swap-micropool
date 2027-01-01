@@ -20,9 +20,18 @@ namespace {
 
 std::size_t display_width(std::string_view line) {
     std::size_t width = 0;
-    for (const char raw : line) {
-        const auto c = static_cast<unsigned char>(raw);
+    for (std::size_t i = 0; i < line.size();) {
+        const auto c = static_cast<unsigned char>(line[i]);
+        if (c == 0x1b && i + 1 < line.size() && line[i + 1] == '[') {
+            i += 2;
+            while (i < line.size()) {
+                const auto end = static_cast<unsigned char>(line[i++]);
+                if (end >= 0x40 && end <= 0x7e) break;
+            }
+            continue;
+        }
         if ((c & 0xc0) != 0x80 && c != '\r') ++width;
+        ++i;
     }
     return width;
 }
@@ -140,6 +149,14 @@ int main(int argc, char** argv) {
 
     // Formatting round-trip preserves the shared telemetry model.
     PoolTelemetrySnapshot roundtrip;
+    auto with_reason = snapshot;
+    with_reason.daemon.sync_reason = "missing_peers";
+    with_reason.daemon.outgoing_connections = 0;
+    with_reason.daemon.incoming_connections = 0;
+    MP_CHECK(test, parse_pool_telemetry_json(format_pool_telemetry_json(with_reason),
+                                             roundtrip, error));
+    MP_EQ_STRING(test, roundtrip.daemon.sync_reason, "missing_peers");
+    MP_EQ(test, roundtrip.daemon.outgoing_connections, 0u);
     MP_CHECK(test, parse_pool_telemetry_json(format_pool_telemetry_json(snapshot),
                                              roundtrip, error));
     MP_EQ_STRING(test, roundtrip.mode, snapshot.mode);
@@ -722,6 +739,43 @@ int main(int argc, char** argv) {
                                         "249;226;175", "16276122"));
         MP_CHECK(test, contains_colored(render_panel('N', substantially, color_home),
                                         "243;139;168", "16276122"));
+
+        // MP-011B: missing peers and active synchronization are distinct from
+        // generic unsynchronized status, while legacy snapshots without the
+        // additive reason field keep their previous presentation.
+        auto missing_peers = snapshot;
+        missing_peers.daemon.synchronized = false;
+        missing_peers.daemon.connected = true;
+        missing_peers.daemon.daemon_offline = false;
+        missing_peers.daemon.status_fresh = true;
+        missing_peers.daemon.state = "unsynchronized";
+        missing_peers.daemon.sync_reason = "missing_peers";
+        missing_peers.daemon.target_height = 0;
+        missing_peers.daemon.observed_height = 16276122;
+        missing_peers.daemon.outgoing_connections = 0;
+        missing_peers.daemon.incoming_connections = 0;
+        const auto missing_panel = render_panel('N', missing_peers, color_home);
+        MP_CHECK(test, contains_colored(missing_panel, "249;226;175", "Missing peers"));
+        const auto missing_summary = strip_ansi(render_summary(missing_peers, color_home));
+        MP_CHECK(test, missing_summary.find("Missing peers") != std::string::npos);
+
+        auto active_sync = missing_peers;
+        active_sync.daemon.sync_reason = "synchronizing";
+        active_sync.daemon.state = "unsynchronized";
+        active_sync.daemon.outgoing_connections = 1;
+        active_sync.daemon.observed_height = 16276100;
+        active_sync.daemon.target_height = 16276122;
+        const auto active_panel = render_panel('N', active_sync, color_home);
+        MP_CHECK(test, contains_colored(active_panel, "249;226;175", "Synchronizing"));
+        const auto active_summary = strip_ansi(render_summary(active_sync, color_home));
+        MP_CHECK(test, active_summary.find("Synchronizing") != std::string::npos);
+
+        const auto synced_reason = snapshot;
+        MP_CHECK(test, format_pool_telemetry_json(missing_peers).find(
+                           "\"sync_reason\":\"missing_peers\"") !=
+                           std::string::npos);
+        MP_CHECK(test, format_pool_telemetry_json(synced_reason).find(
+                           "\"outgoing_connections\"") != std::string::npos);
     }
 
     // MP-UI-013: compact Performance reward/effort statistics, estimates,
@@ -1202,6 +1256,63 @@ int main(int argc, char** argv) {
             MP_CHECK(test, narrow_blocks.find("1002") != std::string::npos);
             MP_CHECK(test, narrow_blocks.find("1001") != std::string::npos);
         }
+    }
+
+    // MP-011D: compact archived summary stays one concise numeric field even
+    // with large archive counts and long lifecycle status values. Detailed
+    // Blocks retains the full archived breakdown, and every rendered line,
+    // colored or plain, stays within the requested visible width.
+    {
+        PoolTelemetrySnapshot populated = snapshot;
+        populated.blocks.archived_total = 4096;
+        populated.blocks.archived_confirmed = 1024;
+        populated.blocks.archived_matured = 1024;
+        populated.blocks.archived_orphaned = 1024;
+        populated.blocks.archived_rejected = 1024;
+        populated.blocks.archived_not_sent = 0;
+        populated.blocks.archived_abandoned_stale = 0;
+        for (auto& candidate : populated.blocks.candidates) {
+            candidate.state =
+                "awaiting_eligibility_with_a_very_long_descriptive_status_value";
+        }
+        populated.daemon.last_error =
+            "daemon RPC status with a deliberately long descriptive message";
+        for (const unsigned width : {40u, 60u, 80u, 100u, 120u}) {
+            for (const bool color : {false, true}) {
+                for (const bool compact : {true, false}) {
+                    Options options = ascii_options(width);
+                    options.color = color;
+                    options.compact = compact;
+                    options.verbosity = compact ? 1 : 2;
+                    for (const char key : {'H', 'S', 'B', 'N', 'P', '?'}) {
+                        const auto panel = render_panel(key, populated, options);
+                        MP_CHECK(test, !contains_line_wider_than(panel, width));
+                    }
+                    const auto summary = render_summary(populated, options);
+                    MP_CHECK(test, !contains_line_wider_than(summary, width));
+                    if (compact) {
+                        const auto plain = strip_ansi(summary);
+                        MP_CHECK(test, line_contains_both(plain, "Archived", "4096"));
+                        MP_CHECK(test, plain.find("4096 total") == std::string::npos);
+                    }
+                }
+            }
+        }
+        Options detailed = ascii_options(120);
+        detailed.compact = false;
+        detailed.verbosity = 2;
+        const auto detailed_blocks =
+            strip_ansi(render_panel('B', populated, detailed));
+        MP_CHECK(test, line_contains_both(detailed_blocks, "Archived", "4096 total"));
+        MP_CHECK(test, detailed_blocks.find("1024 confirmed") != std::string::npos);
+        MP_CHECK(test, detailed_blocks.find("1024 matured") != std::string::npos);
+        MP_CHECK(test, detailed_blocks.find("1024 orphaned") != std::string::npos);
+        MP_CHECK(test, detailed_blocks.find("1024 rejected") != std::string::npos);
+        Options colored = ascii_options(100);
+        colored.color = true;
+        const auto colored_summary = render_summary(populated, colored);
+        MP_CHECK(test, colored_summary.find('\033') != std::string::npos);
+        MP_CHECK(test, !contains_line_wider_than(colored_summary, 100));
     }
 
     const auto network = strip_ansi(render_panel('N', snapshot, ascii_options(80)));

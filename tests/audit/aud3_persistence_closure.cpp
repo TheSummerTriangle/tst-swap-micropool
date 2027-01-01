@@ -685,6 +685,7 @@ void downgrade_to_v3(const std::string& path) {
     Raw raw(path);
     raw.exec("DROP TABLE candidate_tombstones;");
     raw.exec("DELETE FROM metadata WHERE key IN ('database_provenance','database_nonce_floor');");
+    raw.exec("ALTER TABLE chain_evidence DROP COLUMN replacement_hash;");
     raw.exec("UPDATE metadata SET value = '3' WHERE key = 'schema_version';");
 }
 

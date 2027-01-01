@@ -567,6 +567,7 @@ public:
         height_ = templ.height;
         top_hash_ = templ.prev_hash_hex;
         target_height_ = templ.height;
+        literal_zero_target_ = false;
     }
 
     void set_template_preserve_status(const TemplateFixture& templ) {
@@ -580,7 +581,26 @@ public:
         height_ = height;
         top_hash_ = std::move(top_hash);
         target_height_ = target_height;
+        literal_zero_target_ = target_height == 0;
         offline_ = offline;
+    }
+
+    void set_status_exact(std::uint64_t height, std::string top_hash,
+                          std::uint64_t target_height,
+                          bool offline = false) {
+        set_status(height, std::move(top_hash), target_height, offline);
+    }
+
+    void set_target_height_exact(std::uint64_t target_height) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        target_height_ = target_height;
+        literal_zero_target_ = target_height == 0;
+    }
+
+    void set_connected_peers(std::uint64_t outgoing, std::uint64_t incoming) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        outgoing_connections_ = outgoing;
+        incoming_connections_ = incoming;
     }
 
     void set_mode(std::string mode) {
@@ -721,8 +741,10 @@ public:
                 height = 10;
                 target = 20;
             }
-            std::string result = get_info_result_json(height, top, 2, 0, offline,
-                                                      target);
+            std::string result = get_info_result_json(
+                height, top, 2, 0, offline, target, "mainnet",
+                outgoing_connections_, incoming_connections_,
+                literal_zero_target_);
             if (mode == "info_invalid_difficulty") {
                 const std::string from = "\"wide_difficulty\":\"0x2\"";
                 const auto pos = result.find(from);
@@ -775,6 +797,9 @@ private:
     TemplateFixture templ_;
     std::uint64_t height_ = 0;
     std::uint64_t target_height_ = 0;
+    std::uint64_t outgoing_connections_ = 4;
+    std::uint64_t incoming_connections_ = 0;
+    bool literal_zero_target_ = false;
     std::string top_hash_;
     bool offline_ = false;
     std::string mode_;

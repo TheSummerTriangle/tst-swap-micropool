@@ -31,11 +31,15 @@ top hash, difficulty, nettype) and four bounded stages:
    responses. Non-orphan requires chain height > candidate height and depth
    consistency (`depth + height + 1 == initial_chain_height`). Absence (`-5`),
    timeout/transport error and contradiction are distinguished.
-3. `getblockheaderbyheight(candidate_height)` (only after a coherent non-orphan
-   by-hash response): require exact hash/height equality, non-orphan and depth
-   consistency. A different hash here contradicts the earlier non-orphan
-   by-hash observation and is **inconclusive**; it must not authorize an
-   orphan/confirmation transition.
+3. `getblockheaderbyheight(candidate_height)` (after a coherent non-orphan
+   by-hash response, or after coherent `-5` absence for a previously
+   canonical `confirmed`/`matured` record under MP-011A-R4D): require exact
+   height and depth consistency. For the canonical branch the returned hash
+   must equal the candidate; a different hash contradicts the by-hash
+   observation and is **inconclusive**. For the absence/replacement branch the
+   returned trusted non-orphan header must carry a distinct valid hash at the
+   candidate height; `-2 TOO_BIG_HEIGHT` is rollback/lag, `-5` is an internal
+   failure, and candidate-hash equality is contradictory.
 4. Final fresh `get_info`: require height, top hash, difficulty and nettype to
    equal the initial snapshot before applying any transition. Same-height tip
    changes and height advancement during reconciliation are detected by this
@@ -46,11 +50,18 @@ malformed, untrusted, absent-incoherent or timed out, the observation is
 discarded and no lifecycle transition occurs. No atomic blockchain snapshot is
 claimed where the daemon provides none. Observation classification is retained
 per candidate: `not_observable`, `alternative_chain`, `canonical`,
-`inconclusive_contradictory`, `stale_chain_changed`, `inconclusive_timeout`
+`canonical_replaced`, `inconclusive_contradictory`, `stale_chain_changed`,
+`inconclusive_timeout`
 (with last observation reported in snapshots/logs/metrics). Category meaning:
 
-- **currently not observable**: hash query `-5` with coherent status; last
-  known canonical state is retained and no resubmission occurs;
+- **currently not observable**: hash query `-5` with coherent status for a
+  record that is not a previously canonical confirmed/matured record; last
+  known state is retained and no resubmission occurs;
+- **verified canonical replacement** (`canonical_replaced`, MP-011A-R4D):
+  coherent `-5` by hash plus a different trusted canonical header at the exact
+  candidate height with consistent depth, stable initial/final status snapshot
+  and two consecutive matching replacement hashes; only then does the record
+  become `orphaned` via `block_reorganized_out`. Absence alone never orphans;
 - **proven alternative chain**: exact hash/height with `orphan_status=true`
   and coherent final status;
 - **proven canonical**: exact hash at candidate height by both hash and height
@@ -65,15 +76,53 @@ Reconciliation continues for rejected and definitely-not-sent candidates (they
 may later be proven canonical externally) as well as accepted/unknown/confirmed/
 matured/orphaned candidates. It never authorizes another submission attempt.
 
+MP-011A-R4A: hot and archived eligible records share one earliest-due scheduling
+queue (`next_reconcile_ms`), with deterministic tie-breaking (archived before
+hot, then lowest admission sequence). Continuously due hot work therefore cannot
+starve archived maturity or reorganization checks, including at elevated mock
+RPC latency.
+
+MP-011A-R4B: archived reconciliation refreshes confirmation progress, chain
+height and canonical/matured status on every coherent observation, including
+when the lifecycle state does not change. Archived lifecycle transitions commit
+in the same durable evidence transaction that releases the in-memory update; a
+refused evidence write leaves the in-memory state equal to the durable row and
+the next scheduled archived reconciliation retries the observation.
+
+MP-011A-R4D (verified canonical replacement): for a record with prior coherent
+canonical evidence (`confirmed` or `matured`, hot or archived), coherent
+`-5` by hash no longer goes straight to `not_observable`. The same bounded
+plan queries `getblockheaderbyheight(candidate_height)` and requires a trusted,
+non-orphan, distinct canonical hash at that exact height with depth consistent
+with the unchanged initial/final `get_info` snapshot. Two consecutive coherent
+replacement observations for the same candidate with the **same replacement
+block hash** are required; the streak is in-memory only and resets on any
+canonical, alternative, stale, timeout, contradictory or changed-hash
+observation, on process restart, and for all hot and archived records together
+whenever chain authority is lost (disconnection, failed or untrusted status,
+unsynchronized daemon) or the chain tip rolls back or changes branch at the
+same height. On the
+second matching observation the row transitions to `orphaned` through
+`block_reorganized_out` with observation `canonical_replaced` and durable
+evidence carrying the replacement block identity (`replacement_hash`).
+Protection is released only after the evidence transaction commits for both
+hot and archived records. Canonical restoration, durable deduplication,
+at-most-once submission and bounded storage are unchanged. Current gauges
+`unresolved_absence_reconciliation` and `pending_canonical_replacement` are
+exposed in lifecycle metrics and additive server telemetry fields
+`blocks.unresolved_absence_reconciliation` and
+`blocks.pending_canonical_replacement`.
+
 ### Shared prerequisite gating and diagnostic episodes (MP-REL-003)
 
 A failed daemon status prerequisite (timeout, query failure, offline or
 unsynchronized/untrusted status) is a shared condition, not a per-record fact.
 The controller therefore applies a global retry gate using the smaller of
 `reconciliation_interval_ms` and `archived_reconcile_interval_ms`: pending hot
-and archived records are preserved unchanged, no per-record query storm is
-issued while the prerequisite is unavailable, and scheduling resumes promptly
-at the bounded retry deadline when authority returns. Repeated
+and archived lifecycle states are preserved (any pending canonical-replacement
+observation streaks are invalidated when authority is lost), no per-record
+query storm is issued while the prerequisite is unavailable, and scheduling
+resumes promptly at the bounded retry deadline when authority returns. Repeated
 `reconciliation_inconclusive` diagnostics for the shared episode are emitted
 once and clear after a coherent reconciliation result; a later failure starts a
 new episode. Individual record state, persistence, submission at-most-once
@@ -85,8 +134,17 @@ history and never decrease. Live operator warnings use the derived
 scheduler will retry whose last observation is `inconclusive_contradictory` or
 `inconclusive_timeout`: eligible hot candidates (excluding archive-in-flight
 records) plus archived records with a submission intention inside
-`archived_reconcile_window_blocks`. A coherent observation or an archived
-record aging out of the retry window clears its contribution. Server telemetry
+`archived_reconcile_window_blocks`. Archived canonical confirmed-immature
+records are protected: they are always retained as reconciliation summaries in
+addition to the configured unprotected `max_archived_summaries` budget (they do
+not displace matured/organized summaries), remain exempt from
+`archived_reconcile_window_blocks`, and continue to be reconciled after restart
+until maturity or reorganization makes them terminal. Archive-capacity refusals
+use bounded exponential retry backoff (one probe per window while saturated) and
+reset when archived contents change, so maturity can clear saturation
+automatically. A coherent
+observation or an archived record aging out of the retry window (when it is not
+protected) clears its contribution. Server telemetry
 schema v2 carries this gauge as optional additive
 `blocks.unresolved_reconciliation_failures`; explicit `0` distinguishes a
 recovered daemon from a legacy snapshot that omits the field. The console uses
@@ -172,3 +230,32 @@ Daemon `submitblock` acceptance never increments confirmed/matured counters;
 only coherent canonical chain evidence does. Absence alone never authorizes
 resubmission. Mock acceptance/reconciliation is not live canonical-chain
 qualification (production gate OPEN); durable receipts/recovery remain MP-006.
+
+## Deferred lower-priority backlog (MP-011A-R6)
+
+These lower-priority items are intentionally not addressed in the final
+targeted remediation and remain documented for a later increment:
+
+- **Refused hot-row evidence writes.** Refused hot-row replacement evidence
+  has no per-row backoff or saturation alarm, and a refused ordinary hot
+  `confirmed -> matured` evidence write can leave the in-memory lifecycle ahead
+  of the durable row until restart. Archived evidence and hot replacement
+  evidence already retry safely.
+- **Discarded unconfirmed accepted block.** A block replaced and discarded by
+  the daemon before its first canonical observation can remain `accepted` and
+  hold a hot slot instead of resolving; verified replacement applies only to
+  records with prior canonical (`confirmed`/`matured`) evidence.
+- **Telemetry visibility.** A rollback below a confirmed block that leaves the
+  row `confirmed` does not increment the unresolved reconciliation gauges, and
+  the console does not render the additive `unresolved_absence_reconciliation`
+  and `pending_canonical_replacement` gauges.
+- **Reconciliation backlog latency (informational).** Confirmation latency for
+  a new block grows with a large continuously due backlog (for example
+  thousands of protected rows); healthy chains retain far fewer protected rows.
+- **Volatile protected summaries (informational, by design).** With persistence
+  disabled, protected confirmed rows are not counted against the unprotected
+  archived-summary budget.
+- **Replacement observation spacing.** Two consecutive coherent replacement
+  observations for a hot row can occur close together in wall time if the
+  chain view is unchanged; hysteresis relies on distinct fenced observations
+  and full invalidation on chain-view changes, not on a minimum time gap.

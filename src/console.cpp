@@ -853,13 +853,18 @@ struct NodeStatusView {
 NodeStatusView node_status_view(const PoolTelemetrySnapshot& s) {
     if (!s.daemon.present) return {"Not attached", c_overlay};
     const auto& d = s.daemon;
-    if (d.daemon_offline || !d.connected)
-        return {d.daemon_offline ? "Offline" : "Disconnected", c_red};
+    if (d.daemon_offline) return {"Offline", c_red};
+    if (!d.connected) return {"Disconnected", c_red};
     if (d.state == "degraded") return {"Degraded", c_yellow};
     if (d.state == "reconnecting") return {"Reconnecting", c_yellow};
+    if (d.state == "connecting") return {"Connecting", c_sapphire};
     if (d.state == "synchronizing") return {"Synchronizing", c_yellow};
-    if (d.state == "unavailable" || d.state == "error" || d.state == "fault")
-        return {friendly_node_state(d.state), c_red};
+    if (d.sync_reason == "daemon_offline") return {"Offline", c_red};
+    if (d.sync_reason == "missing_peers") return {"Missing peers", c_yellow};
+    if (d.sync_reason == "synchronizing") return {"Synchronizing", c_yellow};
+    if (d.state == "unavailable" || d.state == "error" || d.state == "fault" ||
+        d.sync_reason == "daemon_unavailable")
+        return {friendly_node_state(d.state == "unavailable" ? d.state : "unavailable"), c_red};
     if (!d.synchronized) {
         return {"Not synchronized",
                 height_sync_tone(s) == HeightSyncTone::substantially_behind
@@ -1098,10 +1103,12 @@ private:
             const unsigned used = static_cast<unsigned>(visible_width(item.label));
             if (used > label_column) label_column = used;
         }
+        const unsigned max_label_column = width_ > 6 ? width_ - 6 : 1;
+        if (label_column > max_label_column) label_column = max_label_column;
         const unsigned prefix = label_column + 4;
-        const unsigned available = width_ > prefix + 4 ? width_ - prefix : 4;
+        const unsigned available = width_ > prefix ? width_ - prefix : 1;
         for (const auto& item : pending_) {
-            std::string label = item.label;
+            std::string label = clip(item.label, label_column, unicode_);
             const unsigned used = static_cast<unsigned>(visible_width(label));
             if (used < label_column) label.append(label_column - used, ' ');
             const auto rows = wrap_line(item.value, available, unicode_);
@@ -1272,6 +1279,60 @@ EligibilityView eligibility_view(const PoolTelemetrySnapshot& s) {
     return v;
 }
 
+struct ArchivedLifecycleView {
+    bool present = false;
+    std::uint64_t total = 0;
+    std::uint64_t confirmed = 0;
+    std::uint64_t matured = 0;
+    std::uint64_t orphaned = 0;
+    std::uint64_t rejected = 0;
+    std::uint64_t not_sent = 0;
+    std::uint64_t abandoned_stale = 0;
+};
+
+ArchivedLifecycleView archived_lifecycle_view(const PoolTelemetrySnapshot& s) {
+    ArchivedLifecycleView v;
+    const auto& b = s.blocks;
+    v.present = b.archived_total.has_value() ||
+                b.archived_confirmed.has_value() ||
+                b.archived_matured.has_value() ||
+                b.archived_orphaned.has_value() ||
+                b.archived_rejected.has_value() ||
+                b.archived_not_sent.has_value() ||
+                b.archived_abandoned_stale.has_value();
+    v.confirmed = b.archived_confirmed.value_or(0u);
+    v.matured = b.archived_matured.value_or(0u);
+    v.orphaned = b.archived_orphaned.value_or(0u);
+    v.rejected = b.archived_rejected.value_or(0u);
+    v.not_sent = b.archived_not_sent.value_or(0u);
+    v.abandoned_stale = b.archived_abandoned_stale.value_or(0u);
+    v.total = b.archived_total.value_or(v.confirmed + v.matured + v.orphaned +
+                                        v.rejected + v.not_sent +
+                                        v.abandoned_stale);
+    return v;
+}
+
+std::string archived_lifecycle_summary(const ArchivedLifecycleView& v) {
+    return fmt_count(v.total);
+}
+
+std::string archived_lifecycle_text(const ArchivedLifecycleView& v) {
+    std::string breakdown;
+    auto add = [&](std::uint64_t count, std::string_view label) {
+        if (count == 0) return;
+        if (!breakdown.empty()) breakdown += ", ";
+        breakdown += fmt_uint(count) + " " + std::string(label);
+    };
+    add(v.confirmed, "confirmed");
+    add(v.matured, "matured");
+    add(v.orphaned, "orphaned");
+    add(v.rejected, "rejected");
+    add(v.not_sent, "not sent");
+    add(v.abandoned_stale, "stale");
+    if (breakdown.empty()) return fmt_uint(v.total) + " total";
+    return fmt_uint(v.total) + " total: " + breakdown;
+}
+
 Block home_block(const PoolTelemetrySnapshot& s, const Options& o,
                  const RenderState& state, bool diagnostics) {
     (void)diagnostics;
@@ -1310,18 +1371,8 @@ Block home_block(const PoolTelemetrySnapshot& s, const Options& o,
             p.field("Miners", worker_names(s, o), c_text);
         p.field("Endpoint", s.bind_address + ":" + std::to_string(s.port), c_text);
         if (s.daemon.present) {
-            std::string node;
-            std::string_view node_rgb = c_yellow;
-            if (s.daemon.daemon_offline || !s.daemon.connected) {
-                node = s.daemon.daemon_offline ? "Offline" : "Disconnected";
-                node_rgb = c_red;
-            } else if (s.daemon.synchronized) {
-                node = "Synchronized";
-                node_rgb = c_green;
-            } else {
-                node = "Not synchronized";
-            }
-            p.field("Node", node, node_rgb);
+            const auto node = node_status_view(s);
+            p.field("Node", clean(node.text, o.unicode), node.rgb);
         } else {
             p.field("Node", "Not attached", c_overlay);
         }
@@ -1421,6 +1472,12 @@ Block home_block(const PoolTelemetrySnapshot& s, const Options& o,
                 count_color(s.blocks.orphaned_blocks, c_red));
         if (s.blocks.unknown_outcomes > 0 || detailed)
             p.field("Unknown", fmt_count(s.blocks.unknown_outcomes), c_yellow);
+        const ArchivedLifecycleView archived = archived_lifecycle_view(s);
+        if (archived.present && archived.total > 0)
+            p.field("Archived",
+                    detailed ? archived_lifecycle_text(archived)
+                             : archived_lifecycle_summary(archived),
+                    c_text);
         if (detailed) {
             p.field("Candidates", fmt_count(s.blocks.candidates_discovered) +
                                       " discovered / " +
@@ -1688,6 +1745,13 @@ Block panel_blocks(const PoolTelemetrySnapshot& s, const Options& o,
         right.field("Unknown", fmt_count(s.blocks.unknown_outcomes),
                     count_color(s.blocks.unknown_outcomes, c_yellow));
     });
+    const ArchivedLifecycleView archived_lifecycle =
+        archived_lifecycle_view(s);
+    if (archived_lifecycle.present && archived_lifecycle.total > 0)
+        p.field("Archived",
+                detailed ? archived_lifecycle_text(archived_lifecycle)
+                         : archived_lifecycle_summary(archived_lifecycle),
+                c_text);
     const ReconciliationView recon = reconciliation_view(s);
     if (recon.pending > 0)
         p.field("Reconciliation", fmt_uint(recon.pending) + " pending rechecks",
@@ -1770,8 +1834,10 @@ Block panel_blocks(const PoolTelemetrySnapshot& s, const Options& o,
                 std::string state_text = clean(block.state, o.unicode);
                 if (block.matured && state_text != "matured") state_text += "*";
                 const std::string conf =
-                    block.archived ? (o.unicode ? "\u2014" : "-")
-                                   : fmt_uint(block.confirmations);
+                    block.archived
+                        ? fmt_uint(block.confirmations) +
+                              (wide_conf ? " arch" : "a")
+                        : fmt_uint(block.confirmations);
                 const std::string time =
                     block.discovered_unix_ms
                         ? fmt_unix_ms_utc_table(*block.discovered_unix_ms, full_time)
@@ -1866,6 +1932,11 @@ Block panel_network(const PoolTelemetrySnapshot& s, const Options& o) {
                                             ? ""
                                             : " (expected " + d.expected_nettype + ")"),
                         c_teal);
+                if (!d.sync_reason.empty() || d.outgoing_connections != 0 ||
+                    d.incoming_connections != 0)
+                    p.field("Peers", fmt_uint(d.outgoing_connections) + " out / " +
+                                         fmt_uint(d.incoming_connections) + " in",
+                            (d.sync_reason == "missing_peers") ? c_yellow : c_overlay);
                 p.field("Timeouts/errors", fmt_uint(d.timeouts) + " / " +
                                               fmt_uint(d.connect_errors + d.rpc_errors),
                         c_overlay);
@@ -2316,19 +2387,12 @@ Block banner_identity_block(const PoolTelemetrySnapshot& snapshot,
     std::string_view node_rgb = c_overlay;
     std::string_view node_glyph = glyph_off;
     if (snapshot.daemon.present) {
-        if (snapshot.daemon.daemon_offline || !snapshot.daemon.connected) {
-            node = snapshot.daemon.daemon_offline ? "Offline" : "Disconnected";
-            node_rgb = c_red;
-            node_glyph = glyph_failed;
-        } else if (snapshot.daemon.synchronized) {
-            node = "Synchronized";
-            node_rgb = c_green;
-            node_glyph = glyph_done;
-        } else {
-            node = "Not synchronized";
-            node_rgb = c_yellow;
-            node_glyph = glyph_warn;
-        }
+        const auto view = node_status_view(snapshot);
+        node = view.text;
+        node_rgb = view.rgb;
+        if (snapshot.daemon.synchronized) node_glyph = glyph_done;
+        else if (node_rgb == c_red) node_glyph = glyph_failed;
+        else node_glyph = glyph_warn;
     }
     add_field(node_glyph, node_rgb, "Node", node, node_rgb);
 

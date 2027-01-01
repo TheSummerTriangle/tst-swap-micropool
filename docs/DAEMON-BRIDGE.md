@@ -184,6 +184,25 @@ indicators, connected-peer evidence for zero-target status, template-status
 consistency and `getblocktemplate` OK vs BUSY/error. Zero-target acceptance does
 not bypass status freshness or the tip-authority lease.
 
+**MP-011B automatic suspension and recovery.** The existing fail-closed
+lifecycle above already suspends new work on daemon loss or loss of
+synchronization and resumes it automatically: unsynchronized, offline,
+core-BUSY, missing-peer (no connected peer, independently of target height),
+untrusted, malformed or conflicting status invalidates the current
+template/work immediately; a sustained outage invalidates at
+`outage_invalidate_ms`; template
+polling stops while unsynchronized and status retries stay on the configured
+cadence or bounded exponential backoff. On fresh trusted synchronized status
+plus a matching fresh template, subscriptions receive fresh jobs without miner
+polling. Brief degraded grace, hard work deadlines, candidate preservation and
+persistence safeguards are unchanged; no new mining pause latch was added, so
+healthy slow block production (a live peer and unchanged tip) is not paused and
+existing storage-saturation pause semantics remain separate. `classify_daemon_status()`
+derives `synchronized`, `synchronizing`, `missing_peers`, `daemon_unavailable`
+or `unsynchronized` from the same predicate as `daemon_status_synchronized()`;
+bridge telemetry also reports `sync_reason`, `outgoing_connections` and
+`incoming_connections` for console status distinction.
+
 ## Polling, deadlines, freshness and recovery policies
 
 - Scheduling is owner-loop driven with monotonic millisecond deadlines. Status
@@ -487,8 +506,9 @@ checks remain MP-005/MP-006 open gates.
 ## Telemetry architecture
 
 `DaemonBridgeTelemetry` (`format_bridge_telemetry`) is renderer-independent
-JSON with: state/connectivity/synchronization flags, observed/target height,
-top/current parent hash, template ID/availability/age/freshness, status/tip
+JSON with: state/connectivity/synchronization flags, `sync_reason`, observed/
+target height, outgoing/incoming connection counts, top/current parent hash,
+template ID/availability/age/freshness, status/tip
 age, in-flight age, status/template/header poll counters, retry/backoff and
 consecutive failure counters, timeouts/connect/transport/reset/HTTP/JSON/
 protocol/RPC/difficulty/invalid-template counters, publish/refresh/transition/
@@ -520,7 +540,8 @@ monitor or terminal renderer is coupled to the bridge in MP-004.
   lease expiry, conflicting template fail-closed, same-parent, height-advance,
   same-height parent-change, lower-height, ancestry-failure/fail-closed and
   unknown-ancestry transitions, `BridgeEventQueue` control priority/coalescing
-  and telemetry/pending budget.
+  and telemetry/pending budget; MP-011B adds explicit peer-loss/restoration,
+  active-synchronization and isolated-single-node classification coverage.
 - Real loopback mock-RPC fault tests (`mp-daemon-rpc-fault-tests`): strict HTTP
   client faults (refusal, timeout, reset/truncated/partial/oversized/chunked/
   gzip/status/malformed headers), delayed responses, malformed JSON, wrong ID,

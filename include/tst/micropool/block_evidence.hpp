@@ -44,6 +44,11 @@ enum class ReconciliationObservation : std::uint8_t {
     inconclusive_contradictory,
     stale_chain_changed,
     inconclusive_timeout,
+    // MP-011A-R4D: coherent canonical-slot replacement evidence. The
+    // candidate hash was absent by hash and a different canonical header was
+    // observed at the exact candidate height under an unchanged trusted
+    // synchronized chain snapshot.
+    canonical_replaced,
 };
 
 std::string_view describe(ReconciliationObservation observation) noexcept;
@@ -72,6 +77,9 @@ struct ChainTransitionEvidence {
     Hash32 top_hash{};
     Hash32 candidate_hash{};
     std::uint64_t candidate_height = 0;
+    // Nonzero only for canonical_replaced evidence: the different canonical
+    // block hash observed at candidate_height on the fenced chain snapshot.
+    Hash32 replacement_hash{};
     bool orphan_status = false;
     bool canonical = false;
     std::uint64_t confirmations = 0;

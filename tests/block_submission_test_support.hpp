@@ -213,6 +213,7 @@ inline SubmissionRpcResult info_result_for(const SubmissionRpcCommand& command,
     info.top_block_hash_hex = hash_hex(top_hash);
     info.difficulty = UInt128::from_u64(2);
     info.nettype = "mainnet";
+    info.outgoing_connections_count = 1;
     info.offline = false;
     info.untrusted = false;
     result.info = info;

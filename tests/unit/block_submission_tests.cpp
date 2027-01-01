@@ -212,6 +212,7 @@ SubmissionRpcResult info_result(const SubmissionRpcCommand& command,
     info.top_block_hash_hex = encode_hex(
         std::span<const std::uint8_t>(top_hash.data(), top_hash.size()));
     info.difficulty = UInt128::from_u64(2);
+    info.outgoing_connections_count = 1;
     info.offline = false;
     info.untrusted = false;
     result.info = info;

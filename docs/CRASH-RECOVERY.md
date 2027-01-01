@@ -93,7 +93,7 @@ FROM nonce_epoch WHERE key = 'current';
 
 All `chain_evidence` rows preserved with:
 - `state_before` / `state_after` — lifecycle transition
-- `observation` — `ReconciliationObservation` enum
+- `observation` — `ReconciliationObservation` enum (including `canonical_replaced` with `replacement_hash` in schema v6)
 - `canonical`, `orphan_status`, `confirmations`, `depth` — chain state
 - `matured`, `unlock_time` — maturity evaluation
 
@@ -196,17 +196,26 @@ cp micropool.db micropool_backup.db
 
 ### Database Restore (DANGEROUS)
 
-**⚠️ Restoring a database backup resets nonce epoch safety.**
+**⚠️ Restoring a database backup resets nonce epoch safety and discards post-backup lifecycle and deduplication state.**
 
 If restore is necessary:
-1. Stop all pool processes
-2. Restore `micropool.db`, `micropool.db-wal`, `micropool.db-shm`
-3. **Manually increment epoch** in `nonce_epoch` table to exceed any previously used epoch
-4. If the restored database predates R4, restart with
+1. Stop all pool processes.
+2. Preserve the current database, WAL and logs separately if a block may have been submitted after the backup; the restored backup will not contain those post-backup records.
+3. Read the highest reserved epoch from the current database before replacing it:
+   ```sh
+   sqlite3 micropool.db "SELECT epoch FROM nonce_epoch WHERE key='current';"
+   ```
+4. Restore `micropool.db`, `micropool.db-wal`, `micropool.db-shm`.
+5. Start with `--nonce-epoch N`, where `N` is strictly greater than the epoch read in step 3 (for example, `4` -> `--nonce-epoch 5`). The restored database holds the old epoch; this persistent floor prevents reissuing nonce epochs and sequences already used after the backup. Do not rely on editing `nonce_epoch` by hand.
+6. If the restored database predates R4, also pass
    `--persistence-acknowledge-legacy-migration` and
    `--persistence-legacy-migration-nonce-floor E`, where `E` exceeds every
-   epoch used by the database and by every process that wrote since the backup
-5. Restart pool
+   epoch used by the database and by every process that wrote since the backup,
+   including post-upgrade lifetimes.
+7. Restart the pool and check that it opens cleanly. The restored ledger and
+   duplicate-identity window contain nothing found after the backup, so the
+   older program will not reconcile, archive or deduplicate those post-upgrade
+   blocks. See [Nonce epochs](NONCE-EPOCHS.md) and [Mainnet rollback](MAINNET-DEPLOYMENT.md#roll-back).
 
 ### Forensic Analysis
 
@@ -268,7 +277,14 @@ Verifies:
    A newer-than-supported schema is still rejected.
    Schema v4 migrates transactionally to v5 (unique tombstone admission-sequence
    index); duplicate or corrupt tombstones fail closed before any reservation
-   and a failed migration rolls back to the unchanged v4 database.
+   and a failed migration rolls back to the unchanged v4 database. Schema v5
+   migrates transactionally to v6 (additive `chain_evidence.replacement_hash`);
+   the v5 -> v6 upgrade is one-way and older binaries reject v6 as
+   `unsupported_schema_version`. Downgrade requires restoring a pre-upgrade
+   backup, which resets nonce state and drops post-upgrade lifecycle and
+   deduplication state; read the current epoch before restoring and start the
+   older binary with `--nonce-epoch` above it as described in
+   [Database Restore](#database-restore-dangerous).
 
 4. **Single-writer only** — No HA/failover support.
 

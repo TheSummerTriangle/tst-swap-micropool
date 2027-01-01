@@ -199,6 +199,8 @@ required = [
     (r"docs/RELEASE-GATES\.md", "release gates link"),
     (r"docs/LICENSE-AUDIT\.md", "license audit link"),
 ]
+if "Windows x64:** Revision 6 is pending" in readme:  # no Windows asset published for this revision yet
+    required = [r for r in required if r[1] != "Windows download"]
 for pat, what in required:
     if not re.search(pat, readme):
         fails.append(f"README missing {what}")

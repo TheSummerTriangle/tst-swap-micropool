@@ -221,6 +221,58 @@ daemon request ledgers independently prove actual complete request counts.
   (they may be proven canonical externally) without authorizing another
   submission attempt.
 
+## Archived lifecycle telemetry (MP-011A-R2)
+
+Canonical confirmed-immature candidates may be archived as
+`confirmed_immature` under hot pressure or after `archive_hold_ms`. They remain
+protected reconciliation records: excluded from archive pruning until maturity
+or reorganization, always retained within reconciliation summary coverage in
+addition to the unprotected `--max-archived-summaries` budget (even when that
+budget is zero), and exempt from the archived depth window while protected.
+Hot and archived reconciliation share a single earliest-due schedule with
+deterministic archived-first tie-breaking, and archive-capacity refusals use
+bounded retry backoff that resets when archived contents change. `BlockLifecycleCurrentMetrics` exposes additive
+`archived_total`, `archived_confirmed`, `archived_matured`,
+`archived_orphaned`, `archived_rejected`, `archived_not_sent` and
+`archived_abandoned_stale` counts across retained archived rows. These are
+archived lifecycle states, separate from hot `current_states.confirmed`; an
+archived confirmed row never counts as a hot candidate. Archived confirmed rows
+still deduplicate canonical identities, remain non-retransmittable (blobs are
+compacted) and support maturity, maturity rollback, reorganization and
+canonical restoration through archived reconciliation.
+
+MP-011A-R4B exposes the same seven additive `archived_*` counts in the server
+telemetry snapshot (`blocks.archived_total`, `blocks.archived_confirmed`,
+`blocks.archived_matured`, `blocks.archived_orphaned`,
+`blocks.archived_rejected`, `blocks.archived_not_sent`,
+`blocks.archived_abandoned_stale`, optional for backward compatibility) and in
+the native console Blocks/Overview panels. Every coherent archived observation
+refreshes confirmation progress, chain height and canonical status even when no
+lifecycle transition occurs; maturity rollback and canonical restoration report
+the current values. Archived lifecycle transitions are applied in memory only
+after the durable evidence transaction commits (or immediately when no durable
+evidence is required): a refused evidence write leaves memory equal to the
+durable row, is not counted as a transition, and retries on the next archived
+reconciliation. With persistence disabled, archived lifecycle telemetry is
+derived from the bounded in-memory summary set instead of an unbounded history
+map. Archive-capacity refusal remains the only write-failure path that latches
+the durable saturation alarm; evidence-bound refusals are reported but not
+latched as archive saturation. Pruned archived summaries are removed before
+summary trimming so dead summaries cannot evict live reconciliation records.
+
+MP-011A-R4D adds verified canonical replacement: coherent hash absence (`-5`)
+alone never orphans. Confirmed/matured hot or archived records probe the
+canonical header by height in the same fenced plan and require two consecutive
+coherent observations with the same distinct replacement block hash; the
+in-memory streak resets on any contradiction, unstable/changed hash, rollback,
+timeout, disconnection, unsynchronized status or restart. The committed
+`block_reorganized_out` evidence records observation `canonical_replaced` and
+`replacement_hash`; protection is released only after durable commit.
+Lifecycle telemetry adds `unresolved_absence_reconciliation` and
+`pending_canonical_replacement` (server telemetry
+`blocks.unresolved_absence_reconciliation` and
+`blocks.pending_canonical_replacement`).
+
 ## Mock fault injection
 
 Isolated C++ and Python mock services support deterministic success, explicit

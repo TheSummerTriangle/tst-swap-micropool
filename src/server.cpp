@@ -2724,6 +2724,10 @@ struct Server::Impl {
                                  "not authenticated"));
             return;
         }
+        // Subscription intent is persistent across template/job outages and
+        // reversible mining pauses; it is established even when no job is
+        // currently available so resumption can push fresh work.
+        connection.work_subscribed = true;
         if (block_controller_ && block_controller_->mining_paused()) {
             enforce_block_mining_pause();
             (void)enqueue_frame_to(connection,
@@ -2731,9 +2735,6 @@ struct Server::Impl {
                                  "mining paused: candidate storage saturated"));
             return;
         }
-        // Subscription intent is persistent across template/job outages; it is
-        // established even when no job is currently available.
-        connection.work_subscribed = true;
         now = clock_now_ms();
         apply_work_deadlines(now);
         if (!current_template_) {
@@ -3570,6 +3571,10 @@ struct Server::Impl {
             lifecycle.current.unresolved_reconciliation_failures;
         b.genuine_reconciliation_failures =
             lifecycle.current.genuine_reconciliation_failures;
+        b.unresolved_absence_reconciliation =
+            lifecycle.current.unresolved_absence_reconciliation;
+        b.pending_canonical_replacement =
+            lifecycle.current.pending_canonical_replacement;
         if (current_template_ && current_expected_reward_)
             b.block_reward_atomic = *current_expected_reward_;
         b.current_effort_ratio = effort_tracker_.current_effort_ratio();
@@ -3582,6 +3587,13 @@ struct Server::Impl {
         b.current_matured = lifecycle.current.matured;
         b.current_orphaned = lifecycle.current.orphaned;
         b.current_rejected = lifecycle.current.daemon_rejected;
+        b.archived_total = lifecycle.current.archived_total;
+        b.archived_confirmed = lifecycle.current.archived_confirmed;
+        b.archived_matured = lifecycle.current.archived_matured;
+        b.archived_orphaned = lifecycle.current.archived_orphaned;
+        b.archived_rejected = lifecycle.current.archived_rejected;
+        b.archived_not_sent = lifecycle.current.archived_not_sent;
+        b.archived_abandoned_stale = lifecycle.current.archived_abandoned_stale;
         if (block_controller_) {
             std::vector<BlockTelemetryRecord> records;
             for (const auto& c : block_controller_->snapshots()) {

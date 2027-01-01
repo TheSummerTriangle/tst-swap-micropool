@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <map>
 #include <set>
 #include <utility>
@@ -100,7 +101,7 @@ bool valid_outcome(SubmissionTransportOutcome outcome) noexcept {
 bool valid_observation(ReconciliationObservation observation) noexcept {
     const int raw = static_cast<int>(observation);
     return raw >= static_cast<int>(ReconciliationObservation::none) &&
-           raw <= static_cast<int>(ReconciliationObservation::inconclusive_timeout);
+           raw <= static_cast<int>(ReconciliationObservation::canonical_replaced);
 }
 
 bool state_is_chain(BlockState s) noexcept {
@@ -178,6 +179,20 @@ std::string check_chain_evidence_record(const PersistedChainEvidence& e,
         return "maturity revocation evidence marked matured";
     if (e.event == "block_reorganized_out" && e.canonical)
         return "reorganization-out evidence marked canonical";
+    if (e.observation == ReconciliationObservation::canonical_replaced) {
+        if (e.event != "block_reorganized_out")
+            return "canonical-replacement evidence event is not reorganization-out";
+        if (e.orphan_status)
+            return "canonical-replacement evidence marked orphan_status";
+        if (e.replacement_hash == Hash32{} || e.replacement_hash == e.candidate_hash)
+            return "canonical-replacement evidence lacks a distinct replacement block identity";
+        if (e.chain_height <= e.candidate_height ||
+            e.depth > std::numeric_limits<std::uint64_t>::max() - e.candidate_height - 1 ||
+            e.depth + e.candidate_height + 1 != e.chain_height)
+            return "canonical-replacement depth/height/chain-height relation invalid";
+    } else if (e.replacement_hash != Hash32{}) {
+        return "replacement block identity present on non-replacement evidence";
+    }
     if (e.canonical) {
         if (e.chain_height <= e.candidate_height ||
             e.confirmations != e.chain_height - e.candidate_height)
@@ -829,6 +844,7 @@ RecoveryData RecoveryValidator::validate(const RecoveryResult& recovery) {
             ev.top_hash = pe->top_hash;
             ev.candidate_hash = pe->candidate_hash;
             ev.candidate_height = pe->candidate_height;
+            ev.replacement_hash = pe->replacement_hash;
             ev.orphan_status = pe->orphan_status;
             ev.canonical = pe->canonical;
             ev.confirmations = pe->confirmations;

@@ -217,6 +217,39 @@ void test_get_info_parsing(mp_test::Runner& test) {
         zero_target.outgoing_connections_count = 0;
         MP_CHECK(test, !daemon_status_synchronized(zero_target, false));
         MP_CHECK(test, daemon_status_synchronized(zero_target, true));
+        MP_CHECK(test, classify_daemon_status(zero_target, false) ==
+                           DaemonStatusCategory::missing_peers);
+        MP_CHECK(test, classify_daemon_status(zero_target, true) ==
+                           DaemonStatusCategory::synchronized);
+        zero_target.incoming_connections_count = 1;
+        MP_CHECK(test, classify_daemon_status(zero_target, false) ==
+                           DaemonStatusCategory::synchronized);
+        GetInfoResult syncing = zero_target;
+        syncing.target_height = syncing.height + 5;
+        MP_CHECK(test, classify_daemon_status(syncing, false) ==
+                           DaemonStatusCategory::synchronizing);
+        // A reached positive target still requires a live peer for normal
+        // connected-network mining, independently of target_height.
+        GetInfoResult reached_peerless = syncing;
+        reached_peerless.target_height = reached_peerless.height;
+        reached_peerless.outgoing_connections_count = 0;
+        reached_peerless.incoming_connections_count = 0;
+        MP_CHECK(test, !daemon_status_synchronized(reached_peerless, false));
+        MP_CHECK(test, classify_daemon_status(reached_peerless, false) ==
+                           DaemonStatusCategory::missing_peers);
+        MP_CHECK(test, daemon_status_synchronized(reached_peerless, true));
+        MP_CHECK(test, classify_daemon_status(reached_peerless, true) ==
+                           DaemonStatusCategory::synchronized);
+        reached_peerless.outgoing_connections_count = 1;
+        MP_CHECK(test, daemon_status_synchronized(reached_peerless, false));
+        MP_CHECK(test, classify_daemon_status(reached_peerless, false) ==
+                           DaemonStatusCategory::synchronized);
+        GetInfoResult offline = syncing;
+        offline.offline = true;
+        MP_CHECK(test, classify_daemon_status(offline, false) ==
+                           DaemonStatusCategory::daemon_unavailable);
+        MP_CHECK(test, classify_daemon_status(offline, true) ==
+                           DaemonStatusCategory::synchronizing);
     }
 
     // Numeric/string ID distinction and exact correlation.

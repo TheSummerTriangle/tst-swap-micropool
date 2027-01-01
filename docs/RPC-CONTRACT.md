@@ -165,15 +165,23 @@ optional fields):
   not-ready/unsafe for current work. **Correction (MP-REL-003 / v3.4.1 source
   re-read):** `target_height` is initialized to 0 and set only during sync; a
   healthy synchronized node with a peer at the same top height can report
-  `target_height == 0`. A positive target requires `height >= target_height`;
-  a zero target is accepted only with `offline=false`, positive `height`, a
-  nonzero `top_block_hash` and at least one connected peer (or the explicit
-  isolated testnet/fakechain single-node opt-in). `get_info` also requires a
+  `target_height == 0`. A positive target requires `height >= target_height`,
+  and normal connected-network mining still requires at least one connected
+  peer independently of target height; a zero target additionally requires
+  `offline=false`, positive `height` and a nonzero `top_block_hash` (only the
+  explicit isolated testnet/fakechain single-node opt-in authorizes peerless
+  work, while still requiring a positive target to be reached). `get_info`
+  also requires a
   template response to match a fresh trusted status: `template.height ==
   info.height`, `template.prev_hash == info.top_block_hash`, and
   `template.difficulty == info.difficulty`. A daemon reporting
   `status:"ERROR"`, a malformed/ambiguous response, wrong ID, invalid difficulty
   or untrusted result fails closed (invalidates current work immediately).
+  `classify_daemon_status()` exposes `synchronized`, `synchronizing`,
+  `missing_peers` (online, height/target reached, both connection counts zero),
+  `daemon_unavailable` (offline/untrusted/zero height) and `unsynchronized`
+  from the same predicate; only `synchronized` (or the explicit isolated
+  single-node opt-in) authorizes work.
 
 ## `getblocktemplate` (work template, reserve size, wallet address)
 

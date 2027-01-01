@@ -182,11 +182,13 @@ struct PersistenceCounters {
 // Schema version and metadata
 // ---------------------------------------------------------------------------
 
+// v6 (MP-011A-R4D): additive chain_evidence.replacement_hash for explicit
+// verified canonical-replacement evidence.
 // v5 (MP-007B P1-D): unique candidate_tombstones(admission_sequence) index.
 // v4 (MP-006-R4): database provenance marker, canonical-identity tombstones,
 // separate active/retired capacity. v1/v2/v3 databases are migrated
 // transactionally on open only when their nonce provenance is established.
-constexpr int CURRENT_SCHEMA_VERSION = 5;
+constexpr int CURRENT_SCHEMA_VERSION = 6;
 
 // R3-C bound arithmetic shared by the store, the server configuration and
 // the tests. Every admitted-but-unfinished block may need this many durable
@@ -296,6 +298,7 @@ struct PersistedChainEvidence {
     Hash32 top_hash{};
     Hash32 candidate_hash{};
     std::uint64_t candidate_height = 0;
+    Hash32 replacement_hash{};
     bool orphan_status = false;
     bool canonical = false;
     std::uint64_t confirmations = 0;

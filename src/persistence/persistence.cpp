@@ -716,6 +716,15 @@ constexpr const char* MIGRATION_V4_TO_V5_DDL = R"(
     UPDATE metadata SET value = '5' WHERE key = 'schema_version';
 )";
 
+// v5 -> v6: MP-011A-R4D additive canonical-replacement evidence identity.
+// Existing rows receive the all-zero hash, which is valid only for legacy
+// (non-canonical_replaced) evidence observations.
+constexpr const char* MIGRATION_V5_TO_V6_DDL = R"(
+    ALTER TABLE chain_evidence ADD COLUMN replacement_hash BLOB(32) NOT NULL
+        DEFAULT X'0000000000000000000000000000000000000000000000000000000000000000';
+    UPDATE metadata SET value = '6' WHERE key = 'schema_version';
+)";
+
 constexpr const char* MIGRATION_V1_TO_V2_DDL = R"(
     CREATE TABLE templates (
         content_digest BLOB(32) PRIMARY KEY,
@@ -1898,9 +1907,9 @@ struct Persistence::Impl {
                     candidate_admission_sequence, observed_ms, chain_height, top_hash,
                     candidate_hash, candidate_height, orphan_status, canonical,
                     confirmations, depth, unlock_time, matured, state_before,
-                    state_after, event, observation, evidence_index, lifetime,
-                    observed_wall_ms
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);)",
+                    state_after, event, observation, replacement_hash,
+                    evidence_index, lifetime, observed_wall_ms
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);)",
                 stmt, error, "prepare chain_evidence"))
             return critical(error);
         int idx = 1;
@@ -1920,6 +1929,7 @@ struct Persistence::Impl {
         sqlite3_bind_int(stmt, idx++, static_cast<int>(e.state_after));
         bind_text(stmt, idx++, e.event);
         sqlite3_bind_int(stmt, idx++, static_cast<int>(e.observation));
+        bind_hash32(stmt, idx++, e.replacement_hash);
         bind_u64(stmt, idx++, count + 1);
         bind_u64(stmt, idx++, lifetime_seq.load(std::memory_order_acquire));
         bind_u64(stmt, idx++, wall_now_ms());
@@ -2104,15 +2114,46 @@ struct Persistence::Impl {
             std::uint64_t victim = 0;
             {
                 Stmt stmt;
+                // MP-011A-R2: canonical confirmed-immature archived rows are
+                // protected reconciliation records. Never prune them to make
+                // room; fail closed with an explicit operator diagnostic when
+                // only protected rows remain.
                 if (!prepare(db,
                         "SELECT admission_sequence FROM candidates WHERE archived = 1 "
-                        "AND admission_sequence <> ? "
+                        "AND admission_sequence <> ? AND lifecycle_state <> ? "
                         "ORDER BY admission_sequence ASC LIMIT 1;",
                         stmt, error, "prepare archive prune lookup"))
                     return critical(error);
                 bind_u64(stmt, 1, seq);
-                if (sqlite3_step(stmt) != SQLITE_ROW)
-                    return critical("archive prune: no older archived row to prune");
+                sqlite3_bind_int(stmt, 2, static_cast<int>(BlockState::confirmed));
+                if (sqlite3_step(stmt) != SQLITE_ROW) {
+                    std::uint64_t protected_archived = 0;
+                    {
+                        Stmt count_stmt;
+                        if (!prepare(db,
+                                "SELECT COUNT(*) FROM candidates WHERE archived = 1 "
+                                "AND lifecycle_state = ?;",
+                                count_stmt, error, "prepare protected archive count"))
+                            return critical(error);
+                        sqlite3_bind_int(count_stmt, 1,
+                                         static_cast<int>(BlockState::confirmed));
+                        if (sqlite3_step(count_stmt) != SQLITE_ROW ||
+                            !read_u64(count_stmt, 0, "protected_archived",
+                                      protected_archived, error))
+                            return critical("protected archive count failed: " + error);
+                    }
+                    return rejected(
+                        WS::rejected_storage_bound,
+                        "protected confirmed-immature archive capacity exhausted (" +
+                            std::to_string(protected_archived) +
+                            " protected archived rows, " +
+                            std::to_string(archived_count) + " total, limit " +
+                            std::to_string(config.max_archived_candidates) +
+                            "); refusing to prune immature confirmed candidates. "
+                            "Raise --persistence-max-archived-candidates or wait for "
+                            "maturity/reorganization; never delete tombstones or reset "
+                            "nonce state.");
+                }
                 if (!read_u64(stmt, 0, "admission_sequence", victim, error))
                     return critical("archive prune: " + error);
                 if (victim == seq)
@@ -2724,7 +2765,7 @@ struct Persistence::Impl {
                     read_bool(stmt, 30, "candidates.matured", pc.matured, e) &&
                     read_bool(stmt, 31, "candidates.eligibility_failed", pc.eligibility_failed, e) &&
                     read_text(stmt, 32, "candidates.last_eligibility_failure", pc.last_eligibility_failure, e, 4096) &&
-                    read_enum(stmt, 33, "candidates.last_observation", 0, 6, observation, e) &&
+                    read_enum(stmt, 33, "candidates.last_observation", 0, 7, observation, e) &&
                     read_u64(stmt, 34, "candidates.admitted_lifetime", pc.admitted_lifetime, e) &&
                     read_u64(stmt, 35, "candidates.admitted_wall_ms", pc.admitted_wall_ms, e);
                 if (!ok) {
@@ -2839,7 +2880,8 @@ struct Persistence::Impl {
                     "SELECT e.candidate_admission_sequence, e.id, e.evidence_index, e.observed_ms, "
                     "e.lifetime, e.observed_wall_ms, e.chain_height, e.top_hash, e.candidate_hash, "
                     "e.candidate_height, e.orphan_status, e.canonical, e.confirmations, e.depth, "
-                    "e.unlock_time, e.matured, e.state_before, e.state_after, e.event, e.observation "
+                    "e.unlock_time, e.matured, e.state_before, e.state_after, e.event, e.observation, "
+                    "e.replacement_hash "
                     "FROM chain_evidence e JOIN candidates c "
                     "ON c.admission_sequence = e.candidate_admission_sequence "
                     "WHERE c.archived = 0 ORDER BY e.candidate_admission_sequence, e.evidence_index;",
@@ -2870,7 +2912,9 @@ struct Persistence::Impl {
                     read_enum(stmt, 16, "chain_evidence.state_before", 0, 14, before, e) &&
                     read_enum(stmt, 17, "chain_evidence.state_after", 0, 14, after, e) &&
                     read_text(stmt, 18, "chain_evidence.event", pe.event, e, 128) &&
-                    read_enum(stmt, 19, "chain_evidence.observation", 0, 6, observation, e);
+                    read_enum(stmt, 19, "chain_evidence.observation", 0, 7, observation, e) &&
+                    read_hash32(stmt, 20, "chain_evidence.replacement_hash",
+                                pe.replacement_hash, e);
                 if (!ok) {
                     error = "malformed persisted chain evidence record: " + e;
                     return false;
@@ -3177,7 +3221,8 @@ struct Persistence::Impl {
             if (!execute_sql(db, SCHEMA_V2_DDL, error, &rc) ||
                 !execute_sql(db, MIGRATION_V2_TO_V3_DDL, error, &rc) ||
                 !execute_sql(db, MIGRATION_V3_TO_V4_DDL, error, &rc) ||
-                !execute_sql(db, MIGRATION_V4_TO_V5_DDL, error, &rc))
+                !execute_sql(db, MIGRATION_V4_TO_V5_DDL, error, &rc) ||
+                !execute_sql(db, MIGRATION_V5_TO_V6_DDL, error, &rc))
                 return fail_recovery(std::move(result),
                                      classify_rc(rc, RecoveryStatus::database_corrupt),
                                      "schema initialization failed: " + error, true);
@@ -3348,6 +3393,13 @@ struct Persistence::Impl {
                                      true);
             }
             version = 5;
+            migrated = true;
+        }
+        if (version == 5) {
+            if (!execute_sql(db, MIGRATION_V5_TO_V6_DDL, error, &rc))
+                return fail_recovery(std::move(result), RecoveryStatus::schema_mismatch,
+                                     "schema v5 -> v6 migration failed: " + error, true);
+            version = 6;
             migrated = true;
         }
         if (migrated) {

@@ -101,7 +101,7 @@ def scenario_a():
             "state": pool.scalar("SELECT lifecycle_state FROM candidates"),
         }
         print("R3 after migration:", v3)
-        check(v3["schema"] == "5", "migrated to schema v5")
+        check(v3["schema"] == "6", "migrated to schema v6")
         check([r[1] for r in v3["evidence"]] == [1, 2], "evidence_index assigned 1..n")
         check([r[0] for r in v3["evidence"]] == [r[0] for r in v2["evidence"]],
               "evidence order equals durable insertion order")
@@ -152,8 +152,8 @@ def scenario_b():
         restored = next((l for l in tail.splitlines() if ev("controller_restored") in l), "")
         print("R3 restore:", restored)
         check('"unresolved_intentions":1' in restored, "intention restored as uncertain")
-        check(pool.scalar("SELECT value FROM metadata WHERE key='schema_version'") == "5",
-              "migrated to schema v5")
+        check(pool.scalar("SELECT value FROM metadata WHERE key='schema_version'") == "6",
+              "migrated to schema v6")
         check(len(node.submit_ledger) == 0 and node.submit_requests == 0,
               "uncertain migrated intention never transmitted")
     finally:

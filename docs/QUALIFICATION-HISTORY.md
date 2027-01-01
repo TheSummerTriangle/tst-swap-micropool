@@ -873,10 +873,10 @@ records and persistence.
   corresponding source `4bf3d8d57d87ce3bec035377dc78d9b9473308b0d059501c2f5af69bedf2aa54`;
   Linux smoke `2,816` checks and native Windows smoke `2,875` checks passed;
   feature inclusion and corresponding-source verification passed.
-- Deployed on Polaris preserving configuration and database; daemon state
+- Deployed on <redacted-host> preserving configuration and database; daemon state
   `ready`, synchronized `true`, template available, zero nettype mismatches and
   zero unresolved reconciliation failures after recovery. Productive mining and
-  new block submission after an Atlas miner reconnect were not observed at
+  new block submission after an <redacted-host> miner reconnect were not observed at
   handoff (no miner process/connection present; no GPU workload initiated).
 - This is a synchronization/reliability hotfix observation, not a new
   endurance, Windows full-qualification or production-readiness qualification.
@@ -906,3 +906,37 @@ production code.
 - This is a short smoke and deployment check, not an endurance, seven-day
   MP-011, physical power-loss or full Windows qualification. All previously
   open gates remain open as recorded in `docs/RELEASE-GATES.md`.
+
+## MP-011B update (automatic network suspension and console distinction)
+
+`df27a746a22fced45c5455b4a63baeb2325a1bf1` on base `6c836d99` audited and
+qualified the existing daemon-authority/synchronization suspension and recovery
+machinery and added the confirmed missing console/telemetry distinction.
+
+- Shared `classify_daemon_status()` plus additive bridge/pool telemetry
+  (`sync_reason`, `outgoing_connections`, `incoming_connections`) distinguish
+  unavailable daemon, missing peers and active synchronization with the same
+  predicate as `daemon_status_synchronized()`; only the explicit isolated
+  single-node opt-in still authorizes offline/peerless status.
+- Console Node status now renders `Missing peers` and `Synchronizing`
+  distinctly from generic unsynchronized state while legacy snapshots retain
+  their previous labels.
+- Offline loopback real-server/mock-daemon qualification
+  (`tests/check_network_lifecycle_cli.py`, 45 checks, repeated 3/3) covers peer
+  loss/restoration, bounded polling while peerless, slow block production with
+  healthy connectivity (no pause/invalidation of active work), synchronization
+  loss/recovery, daemon socket outage/restart, accepted historical proof after
+  recovery and isolated single-node preservation.
+- Linux Debug full suite **77/77**; focused Release/ASan/UBSan **7/7** each
+  with no sanitizer findings; public documentation checks passed. Receipts:
+  `docs/receipts/mp-011b/`.
+- Review follow-up `79f579d`: normal connected-network mining now requires at
+  least one connected peer independently of `target_height`; reached positive
+  target with zero peers fails closed as `missing_peers`, while explicit
+  isolated-single-node mode remains preserved. Focused Debug affected tests
+  **21/21**, ASan/UBSan focused **4/4** each, and real-server/mock-daemon
+  network lifecycle **47 checks** passed; receipts updated under
+  `docs/receipts/mp-011b/`.
+- No live deployment, migration, service interruption, miner change, wire
+  protocol change or production gate closure; all previously open gates remain
+  open as recorded in `docs/RELEASE-GATES.md`.

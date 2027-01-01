@@ -1,4 +1,5 @@
-TST Swap MicroPool 0.1.0-early-access (Revision 5) - Windows x64
+TST Swap MicroPool 0.1.0-early-access (Revision 6) - Windows x64
+COMMUNITY BETA - v0.1.0-early-access-r6
 
 Self-hosted solo mining for Swap (XWP). Native, lightweight, headless pool with
 an optional Catppuccin Mocha terminal console, setup wizard and read-only
@@ -10,12 +11,15 @@ Native Windows package status:
   short native package smoke test (launchers, setup wizard, loopback mock
   server, read-only console render, clean shutdown). The Winsock/WSAPoll server
   transport and interactive Mocha console terminal path are implemented for
-  Windows. Revision 5 adds the unified Mocha dashboard and console presentation
-  with audit-remediation fixes, retaining Revision 4's MP-REL-003 mainnet
-  synchronization startup hotfix and bounded reconciliation retry gating. This is an
-  unsigned Early Access package, not production-ready; the full Windows
-  qualification and the endurance and production gates remain open. See
-  docs/DISTRIBUTION.md and docs/RELEASE-GATES.md.
+  Windows. Revision 6 adds automatic network suspension and resume, ledger
+  archival and reconciliation fixes and database schema 6. This is an unsigned
+  Early Access package, not production-ready; the full Windows qualification and
+  the endurance and production gates remain open. See docs/DISTRIBUTION.md and
+  docs/RELEASE-GATES.md.
+
+  Upgrading from Revision 5 is one-way: the database moves from schema 5 to 6
+  and Revision 5 cannot open it. Stop the pool and back up the database first.
+  See docs/MAINNET-DEPLOYMENT.md (roll back).
 
 Windows commands:
 
@@ -25,7 +29,8 @@ Windows commands:
   .\tst-swap-micropool.cmd launch --config micropool-config.json
 
 Downloads (release page):
-  https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access-r5
+  https://github.com/TheSummerTriangle/tst-swap-micropool/releases
+  Release tag: v0.1.0-early-access-r6
   Windows: tst-swap-micropool-win64.zip
   Linux:   tst-swap-micropool-linux-x86_64.tar.zst
   Source:  tst-swap-micropool-corresponding-source.tar.zst

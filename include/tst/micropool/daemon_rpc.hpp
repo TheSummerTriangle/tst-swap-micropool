@@ -110,9 +110,30 @@ struct GetInfoResult {
 // sets it only when a peer reports a higher height, and can reset it to 0
 // when no synchronizing connection remains. A fully synchronized node can
 // therefore report target_height == 0 while holding a peer at the same tip.
-// A positive target must be reached; a zero target is accepted only with
-// proof of a live network peer and a coherent positive-height chain, or for an
-// explicitly opted-in isolated single-node testnet/fakechain daemon.
+// A positive target must be reached, and normal connected-network mining
+// requires at least one connected peer independently of target_height; a zero
+// target additionally requires a coherent positive-height chain. Only an
+// explicitly opted-in isolated single-node testnet/fakechain daemon may
+// authorize work without peers (while still requiring a positive target to be
+// reached).
+// Presentation/status classification of a validated get_info result. It is
+// derived from the same predicate as daemon_status_synchronized(): only
+// `synchronized` authorizes work; the other categories let operators
+// distinguish an unreachable/unusable daemon, a peerless node and active
+// synchronization without changing the admission decision.
+enum class DaemonStatusCategory : std::uint8_t {
+    synchronized,
+    daemon_unavailable,
+    missing_peers,
+    synchronizing,
+    unsynchronized,
+};
+
+std::string_view describe(DaemonStatusCategory category) noexcept;
+
+DaemonStatusCategory classify_daemon_status(
+    const GetInfoResult& info, bool isolated_single_node = false) noexcept;
+
 bool daemon_status_synchronized(const GetInfoResult& info,
                                 bool isolated_single_node = false) noexcept;
 

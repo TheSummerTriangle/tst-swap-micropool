@@ -345,6 +345,9 @@ std::string format_bridge_telemetry(const DaemonBridgeTelemetry& t) {
         << ",\"observed_nettype\":" << json_quote(t.observed_nettype)
         << ",\"nettype_mismatches\":" << t.nettype_mismatches
         << ",\"daemon_offline\":" << (t.daemon_offline ? "true" : "false")
+        << ",\"sync_reason\":" << json_quote(t.sync_reason)
+        << ",\"outgoing_connections\":" << t.outgoing_connections
+        << ",\"incoming_connections\":" << t.incoming_connections
         << ",\"last_error\":" << json_quote(t.last_error)
         << ",\"rpc_latency_samples\":" << t.rpc_latency_samples
         << ",\"rpc_latency_total_ns\":" << t.rpc_latency_total_ns
@@ -1582,6 +1585,40 @@ DaemonBridgeTelemetry DaemonBridgeState::telemetry(std::uint64_t now_ms) const {
     out.consecutive_failures = counters_.consecutive_failures;
     out.next_retry_backoff_ms = retry_backoff_ms_;
     out.expected_nettype = config_.expected_nettype;
+    if (has_status_) {
+        out.outgoing_connections = status_.outgoing_connections_count;
+        out.incoming_connections = status_.incoming_connections_count;
+    }
+    const bool single_node = config_.isolated_single_node &&
+                             config_.expected_nettype != "mainnet";
+    if (state_ == DaemonSyncState::stopping) {
+        out.sync_reason = "stopping";
+    } else if (state_ == DaemonSyncState::disconnected ||
+               state_ == DaemonSyncState::connecting || !has_status_) {
+        out.sync_reason = "daemon_unavailable";
+    } else if (status_.offline && !single_node) {
+        out.sync_reason = "daemon_offline";
+    } else {
+        switch (classify_daemon_status(status_, single_node)) {
+        case DaemonStatusCategory::missing_peers:
+            out.sync_reason = "missing_peers";
+            break;
+        case DaemonStatusCategory::synchronizing:
+            out.sync_reason = "synchronizing";
+            break;
+        case DaemonStatusCategory::daemon_unavailable:
+            out.sync_reason = "daemon_unavailable";
+            break;
+        case DaemonStatusCategory::unsynchronized:
+            out.sync_reason = "unsynchronized";
+            break;
+        case DaemonStatusCategory::synchronized:
+            out.sync_reason = state_ == DaemonSyncState::degraded
+                                  ? "degraded"
+                                  : "synchronized";
+            break;
+        }
+    }
     return out;
 }
 

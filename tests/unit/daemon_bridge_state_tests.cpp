@@ -105,6 +105,7 @@ GetInfoResult make_info(std::uint64_t height, const std::string& top_hash_hex,
     GetInfoResult info;
     info.height = height;
     info.target_height = target_height == 0 ? height : target_height;
+    info.outgoing_connections_count = 4;
     info.top_block_hash = hash32_from_hex(top_hash_hex);
     info.top_block_hash_hex = top_hash_hex;
     info.difficulty = UInt128::from_u64(2);
@@ -1960,6 +1961,187 @@ void test_zero_target_synchronization_semantics(mp_test::Runner& test,
     }
 }
 
+void test_network_suspension_and_recovery(mp_test::Runner& test,
+                                          const FixtureData& fixture) {
+    const auto admitted = admit_fixture(fixture, "tpl-network");
+    auto config = test_config();
+    constexpr std::uint64_t t0 = 300'000;
+    DaemonBridgeState state(config, 8000);
+    std::vector<BridgeEvent> events;
+
+    auto info = make_info(admitted.fixture.height,
+                          admitted.fixture.prev_hash_hex);
+    info.target_height = 0;
+    info.outgoing_connections_count = 1;
+    info.incoming_connections_count = 0;
+    auto status_cmd = require_command(state, t0, RpcOperation::get_info, events);
+    auto status_env = make_envelope(status_cmd);
+    status_env.info = info;
+    state.on_result(status_env, t0 + 1, events);
+    MP_CHECK(test, state.telemetry(t0 + 1).synchronized);
+    MP_EQ_STRING(test, state.telemetry(t0 + 1).sync_reason, "synchronized");
+    MP_EQ(test, state.telemetry(t0 + 1).outgoing_connections, 1u);
+    auto templ_cmd = require_command(state, t0 + 1,
+                                     RpcOperation::get_block_template, events);
+    auto templ_env = make_envelope(templ_cmd);
+    templ_env.templ = make_template(admitted);
+    state.on_result(templ_env, t0 + 2, events);
+    MP_CHECK(test, sync_state_of(state) == DaemonSyncState::ready);
+    MP_EQ_STRING(test, state.telemetry(t0 + 2).sync_reason, "synchronized");
+
+    // Peer loss with target_height=0 invalidates work immediately and stops
+    // template polling; status polling remains on the configured cadence.
+    events.clear();
+    status_cmd = require_command(state, t0 + 1001, RpcOperation::get_info, events);
+    status_env = make_envelope(status_cmd);
+    info.outgoing_connections_count = 0;
+    info.incoming_connections_count = 0;
+    status_env.info = info;
+    state.on_result(status_env, t0 + 1002, events);
+    const auto* unavailable = find_event(events, BridgeEventKind::unavailable);
+    MP_CHECK(test, unavailable != nullptr);
+    if (unavailable) {
+        MP_CHECK(test, unavailable->has_authority);
+        MP_CHECK(test, !unavailable->tip_authorized);
+        MP_CHECK(test, unavailable->invalidate_work);
+        MP_EQ_STRING(test, unavailable->reason, "daemon_unsynchronized");
+    }
+    auto lost = state.telemetry(t0 + 1002);
+    MP_CHECK(test, lost.state == DaemonSyncState::unsynchronized);
+    MP_CHECK(test, !lost.synchronized);
+    MP_CHECK(test, !lost.template_available);
+    MP_CHECK(test, !lost.tip_authorized);
+    MP_EQ_STRING(test, lost.sync_reason, "missing_peers");
+    MP_EQ(test, lost.outgoing_connections, 0u);
+    MP_CHECK(test, !state.next_command(t0 + 1002, events).has_value());
+    MP_CHECK(test, !state.next_command(t0 + 1003, events).has_value());
+    status_cmd = require_command(state, t0 + 2002, RpcOperation::get_info, events);
+
+    // Peer restoration resumes automatically once a fresh template matches the
+    // trusted status, without any miner polling.
+    events.clear();
+    status_env = make_envelope(status_cmd);
+    info.outgoing_connections_count = 1;
+    status_env.info = info;
+    state.on_result(status_env, t0 + 2003, events);
+    MP_CHECK(test, find_event(events, BridgeEventKind::tip_changed) != nullptr);
+    templ_cmd = require_command(state, t0 + 2003,
+                                RpcOperation::get_block_template, events);
+    templ_env = make_envelope(templ_cmd);
+    templ_env.templ = make_template(admitted);
+    events.clear();
+    state.on_result(templ_env, t0 + 2004, events);
+    MP_CHECK(test, find_event(events, BridgeEventKind::template_publish) != nullptr);
+    const auto recovered = state.telemetry(t0 + 2004);
+    MP_CHECK(test, recovered.state == DaemonSyncState::ready);
+    MP_CHECK(test, recovered.synchronized && recovered.template_available);
+    MP_CHECK(test, recovered.tip_authorized);
+    MP_EQ_STRING(test, recovered.sync_reason, "synchronized");
+
+    // A reached nonzero target_height still requires a live peer: peer loss
+    // suspends work and peer restoration recovers automatically.
+    events.clear();
+    status_cmd = require_command(state, t0 + 3004, RpcOperation::get_info,
+                                 events);
+    status_env = make_envelope(status_cmd);
+    info.target_height = info.height;
+    info.outgoing_connections_count = 0;
+    info.incoming_connections_count = 0;
+    status_env.info = info;
+    state.on_result(status_env, t0 + 3005, events);
+    const auto* target_peer_lost =
+        find_event(events, BridgeEventKind::unavailable);
+    MP_CHECK(test, target_peer_lost != nullptr);
+    if (target_peer_lost) {
+        MP_CHECK(test, target_peer_lost->has_authority);
+        MP_CHECK(test, !target_peer_lost->tip_authorized);
+        MP_CHECK(test, target_peer_lost->invalidate_work);
+    }
+    const auto nonzero_peer_loss = state.telemetry(t0 + 3005);
+    MP_CHECK(test, !nonzero_peer_loss.synchronized);
+    MP_CHECK(test, !nonzero_peer_loss.template_available);
+    MP_CHECK(test, !nonzero_peer_loss.tip_authorized);
+    MP_EQ_STRING(test, nonzero_peer_loss.sync_reason, "missing_peers");
+    MP_CHECK(test, !state.next_command(t0 + 3005, events).has_value());
+    status_cmd = require_command(state, t0 + 4005, RpcOperation::get_info,
+                                 events);
+    status_env = make_envelope(status_cmd);
+    info.outgoing_connections_count = 1;
+    status_env.info = info;
+    state.on_result(status_env, t0 + 4006, events);
+    templ_cmd = require_command(state, t0 + 4006,
+                                RpcOperation::get_block_template, events);
+    templ_env = make_envelope(templ_cmd);
+    templ_env.templ = make_template(admitted);
+    state.on_result(templ_env, t0 + 4007, events);
+    const auto nonzero_recovered = state.telemetry(t0 + 4007);
+    MP_CHECK(test, nonzero_recovered.state == DaemonSyncState::ready);
+    MP_CHECK(test, nonzero_recovered.synchronized &&
+                       nonzero_recovered.template_available &&
+                       nonzero_recovered.tip_authorized);
+    MP_EQ_STRING(test, nonzero_recovered.sync_reason, "synchronized");
+
+    // Active synchronization is distinguished from missing peers and also
+    // suspends work immediately; reaching the target restores it.
+    events.clear();
+    status_cmd = require_command(state, t0 + 5006, RpcOperation::get_info,
+                                 events);
+    status_env = make_envelope(status_cmd);
+    info.target_height = info.height + 5;
+    status_env.info = info;
+    state.on_result(status_env, t0 + 5007, events);
+    const auto* syncing_unavailable =
+        find_event(events, BridgeEventKind::unavailable);
+    MP_CHECK(test, syncing_unavailable != nullptr);
+    if (syncing_unavailable) MP_CHECK(test, syncing_unavailable->invalidate_work);
+    const auto syncing = state.telemetry(t0 + 5007);
+    MP_CHECK(test, !syncing.synchronized);
+    MP_CHECK(test, !syncing.template_available);
+    MP_EQ_STRING(test, syncing.sync_reason, "synchronizing");
+    MP_CHECK(test, !state.next_command(t0 + 5007, events).has_value());
+    status_cmd = require_command(state, t0 + 6007, RpcOperation::get_info,
+                                 events);
+    status_env = make_envelope(status_cmd);
+    info.target_height = info.height;
+    status_env.info = info;
+    state.on_result(status_env, t0 + 6008, events);
+    templ_cmd = require_command(state, t0 + 6008,
+                                RpcOperation::get_block_template, events);
+    templ_env = make_envelope(templ_cmd);
+    templ_env.templ = make_template(admitted);
+    state.on_result(templ_env, t0 + 6009, events);
+    MP_CHECK(test, sync_state_of(state) == DaemonSyncState::ready);
+
+    // Isolated single-node mode retains its explicit zero-target permission.
+    auto single_config = config;
+    single_config.expected_nettype = "fakechain";
+    single_config.isolated_single_node = true;
+    DaemonBridgeState single_state(single_config, 8001);
+    std::vector<BridgeEvent> single_events;
+    auto single_info = make_info(admitted.fixture.height,
+                                 admitted.fixture.prev_hash_hex, 0, true);
+    single_info.target_height = 0;
+    single_info.outgoing_connections_count = 0;
+    single_info.incoming_connections_count = 0;
+    single_info.nettype = "fakechain";
+    single_info.mainnet = false;
+    auto single_cmd = require_command(single_state, t0, RpcOperation::get_info,
+                                      single_events);
+    auto single_env = make_envelope(single_cmd);
+    single_env.info = single_info;
+    single_state.on_result(single_env, t0 + 1, single_events);
+    MP_CHECK(test, single_state.telemetry(t0 + 1).synchronized);
+    MP_EQ_STRING(test, single_state.telemetry(t0 + 1).sync_reason,
+                 "synchronized");
+    auto single_templ = require_command(single_state, t0 + 1,
+                                        RpcOperation::get_block_template,
+                                        single_events);
+    auto single_templ_env = make_envelope(single_templ);
+    single_templ_env.templ = make_template(admitted);
+    single_state.on_result(single_templ_env, t0 + 2, single_events);
+    MP_CHECK(test, sync_state_of(single_state) == DaemonSyncState::ready);
+}
+
 int main(int argc, char** argv) {
     mp_test::Runner test("mp-daemon-bridge-state-tests");
     try {
@@ -1983,6 +2165,7 @@ int main(int argc, char** argv) {
         test_live_isolated_last_error(test);
         test_timestamp_only_refresh(test, fixture22);
         test_zero_target_synchronization_semantics(test, fixture22);
+        test_network_suspension_and_recovery(test, fixture22);
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
         return 1;

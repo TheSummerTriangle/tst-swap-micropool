@@ -1224,9 +1224,19 @@ std::string_view describe(ReconciliationObservation observation) noexcept {
         return "stale_chain_changed";
     case ReconciliationObservation::inconclusive_timeout:
         return "inconclusive_timeout";
+    case ReconciliationObservation::canonical_replaced:
+        return "canonical_replaced";
     }
     return "none";
 }
+
+namespace {
+
+bool archived_state_is_protected(BlockState state) noexcept {
+    return state == BlockState::confirmed;
+}
+
+} // namespace
 
 std::string format_block_lifecycle_metrics(const BlockLifecycleMetrics& m) {
     std::ostringstream out;
@@ -1306,12 +1316,23 @@ std::string format_block_lifecycle_metrics(const BlockLifecycleMetrics& m) {
         << ",\"matured\":" << s.matured
         << ",\"orphaned\":" << s.orphaned
         << ",\"total_candidates\":" << s.total_candidates
+        << ",\"archived_total\":" << s.archived_total
+        << ",\"archived_confirmed\":" << s.archived_confirmed
+        << ",\"archived_matured\":" << s.archived_matured
+        << ",\"archived_orphaned\":" << s.archived_orphaned
+        << ",\"archived_rejected\":" << s.archived_rejected
+        << ",\"archived_not_sent\":" << s.archived_not_sent
+        << ",\"archived_abandoned_stale\":" << s.archived_abandoned_stale
         << "},\"current_gauges\":{"
         << "\"pending_reconciliation\":" << s.pending_reconciliation
         << ",\"unresolved_reconciliation_failures\":"
         << s.unresolved_reconciliation_failures
         << ",\"genuine_reconciliation_failures\":"
         << s.genuine_reconciliation_failures
+        << ",\"unresolved_absence_reconciliation\":"
+        << s.unresolved_absence_reconciliation
+        << ",\"pending_canonical_replacement\":"
+        << s.pending_canonical_replacement
         << ",\"current_eligibility_failures\":"
         << s.current_eligibility_failures
         << ",\"genuine_eligibility_failures\":"
@@ -1388,6 +1409,14 @@ void BlockSubmissionController::note_candidate_template_released(
 void BlockSubmissionController::apply_owner_authority(
     const FreshChainState& chain, std::uint64_t now_ms, bool authoritative) {
     authorization_gate_->update_lease(chain, now_ms, authoritative);
+    const bool authority_lost =
+        latest_chain_set_ && latest_authority_ && !authoritative;
+    const bool chain_rolled_back =
+        latest_chain_set_ && latest_chain_.tip_known && chain.tip_known &&
+        (chain.tip_height < latest_chain_.tip_height ||
+         (chain.tip_height == latest_chain_.tip_height &&
+          chain.top_hash != latest_chain_.top_hash));
+    if (authority_lost || chain_rolled_back) reset_all_replacement_pending();
     latest_chain_ = chain;
     latest_authority_ = authoritative;
     latest_chain_set_ = true;
@@ -1477,26 +1506,26 @@ bool BlockSubmissionController::persist_now(PersistenceCommand&& command) {
     return persistence_.submit(std::move(command));
 }
 
-void BlockSubmissionController::persist(PersistenceCommand&& command,
+bool BlockSubmissionController::persist(PersistenceCommand&& command,
                                         std::uint64_t now_ms) {
-    if (!persistence_configured()) return;
+    if (!persistence_configured()) return false;
     if (persistence_failed_ || async_storage_failure_.load(std::memory_order_acquire)) {
         // Fail-closed: nothing further can commit in this lifetime; the
         // durable state already recorded is what recovery will see.
         note_log("persistence_write_skipped_after_failure",
                  "\"command\":" + std::to_string(static_cast<int>(command.type)));
-        return;
+        return false;
     }
     // Preserve per-candidate write order: once anything is deferred, every
     // later write queues behind it.
-    if (deferred_.empty() && persist_now(PersistenceCommand(command))) return;
+    if (deferred_.empty() && persist_now(PersistenceCommand(command))) return true;
     if (persistence_.healthy && !persistence_.healthy()) {
         on_persistence_failure("persistence_unhealthy_on_submit", now_ms);
-        return;
+        return false;
     }
     if (deferred_.size() >= limits_.max_deferred_persistence_writes) {
         on_persistence_failure("deferred_persistence_write_bound_exceeded", now_ms);
-        return;
+        return false;
     }
     auto shared = std::make_shared<PersistenceCommand>(std::move(command));
     deferred_.push_back([this, shared] { return persist_now(PersistenceCommand(*shared)); });
@@ -1506,6 +1535,7 @@ void BlockSubmissionController::persist(PersistenceCommand&& command,
              "\"command\":" + std::to_string(static_cast<int>(shared->type)) +
                  ",\"deferred\":" + std::to_string(deferred_.size()));
     refresh_saturation();
+    return true;
 }
 
 void BlockSubmissionController::drain_deferred(std::uint64_t now_ms) {
@@ -1777,7 +1807,8 @@ bool BlockSubmissionController::has_reclaimable_terminal_candidate(
     for (const auto& record : candidates_) {
         if (!record.candidate) continue;
         // Pending archival is not reclaimed capacity.
-        if (record.archive_in_flight || !record.durable_admitted) continue;
+        if (record.archive_in_flight || record.replacement_transition_in_flight ||
+            !record.durable_admitted) continue;
         if (intention_in_flight_.count(record.key) != 0) continue;
         if (pending_ && pending_->candidate_key == record.key) continue;
         if (reconcile_.active && !reconcile_.archived &&
@@ -2127,12 +2158,16 @@ bool BlockSubmissionController::reconciliation_due(std::uint64_t now_ms) const {
              state == BlockState::orphaned ||
              state == BlockState::rejected ||
              state == BlockState::submission_not_sent) &&
-            record.next_reconcile_ms <= now_ms && !record.archive_in_flight)
+            record.next_reconcile_ms <= now_ms && !record.archive_in_flight &&
+            !record.replacement_transition_in_flight)
             return true;
     }
     for (const auto& archived : archived_) {
-        if (!archived.snapshot.had_intention || archived.next_reconcile_ms > now_ms) continue;
-        if (latest_chain_set_ && latest_chain_.tip_height > archived.snapshot.height &&
+        if (!archived.snapshot.had_intention ||
+            archived.transition_in_flight || archived.next_reconcile_ms > now_ms)
+            continue;
+        if (!archived_state_is_protected(archived.snapshot.state) &&
+            latest_chain_set_ && latest_chain_.tip_height > archived.snapshot.height &&
             latest_chain_.tip_height - archived.snapshot.height >
                 limits_.archived_reconcile_window_blocks)
             continue;
@@ -2536,12 +2571,14 @@ bool BlockSubmissionController::schedule_reconciliation(std::uint64_t now_ms) {
     auto note_timeout_on_target = [&]() {
         if (reconcile_.archived) {
             if (auto* archived = find_archived(reconcile_.candidate_key)) {
+                reset_replacement_pending(nullptr, archived);
                 archived->snapshot.last_observation =
                     ReconciliationObservation::inconclusive_timeout;
                 archived->next_reconcile_ms =
                     add_ms(now_ms, limits_.archived_reconcile_interval_ms);
             }
         } else if (auto* record = find_by_key(reconcile_.candidate_key)) {
+            reset_replacement_pending(record, nullptr);
             record->last_observation = ReconciliationObservation::inconclusive_timeout;
             record->next_reconcile_ms = add_ms(now_ms, limits_.reconciliation_interval_ms);
         }
@@ -2555,7 +2592,40 @@ bool BlockSubmissionController::schedule_reconciliation(std::uint64_t now_ms) {
         reconcile_ = ReconcilePlan{};
     }
     if (!reconcile_.active) {
+        // MP-011A-R4A: choose the earliest-due eligible target across the hot
+        // and archived ledgers together. Hot rows always being due must not
+        // starve archived maturity/reorganization checks. Ties prefer the
+        // archived target, then the lowest admission sequence, so arbitration
+        // is deterministic and a continuously due hot queue cannot hold an
+        // equally due archived row behind it.
         ManagedCandidate* chosen = nullptr;
+        ArchivedRecord* chosen_archived = nullptr;
+        std::uint64_t chosen_due = 0;
+        std::uint64_t chosen_sequence = 0;
+        bool have_choice = false;
+        auto consider_hot = [&](ManagedCandidate& record) {
+            if (!have_choice || record.next_reconcile_ms < chosen_due ||
+                (record.next_reconcile_ms == chosen_due &&
+                 chosen_archived == nullptr && record.key < chosen_sequence)) {
+                have_choice = true;
+                chosen = &record;
+                chosen_archived = nullptr;
+                chosen_due = record.next_reconcile_ms;
+                chosen_sequence = record.key;
+            }
+        };
+        auto consider_archived = [&](ArchivedRecord& archived) {
+            if (!have_choice || archived.next_reconcile_ms < chosen_due ||
+                (archived.next_reconcile_ms == chosen_due &&
+                 (chosen_archived == nullptr ||
+                  archived.snapshot.admission_sequence < chosen_sequence))) {
+                have_choice = true;
+                chosen = nullptr;
+                chosen_archived = &archived;
+                chosen_due = archived.next_reconcile_ms;
+                chosen_sequence = archived.snapshot.admission_sequence;
+            }
+        };
         for (auto& record : candidates_) {
             const auto state = record.lifecycle.state();
             if (state != BlockState::accepted &&
@@ -2566,36 +2636,31 @@ bool BlockSubmissionController::schedule_reconciliation(std::uint64_t now_ms) {
                 state != BlockState::rejected &&
                 state != BlockState::submission_not_sent)
                 continue;
-            if (record.archive_in_flight) continue;
+            if (record.archive_in_flight || record.replacement_transition_in_flight) continue;
             if (record.next_reconcile_ms > now_ms) continue;
-            if (chosen == nullptr ||
-                record.next_reconcile_ms < chosen->next_reconcile_ms)
-                chosen = &record;
+            consider_hot(record);
         }
-        ArchivedRecord* chosen_archived = nullptr;
-        if (chosen == nullptr) {
-            // Archived candidates (maturity is not finality): low-frequency
-            // re-reconciliation while within the configured depth window.
-            for (auto& archived : archived_) {
-                if (!archived.snapshot.had_intention) continue;
-                if (archived.next_reconcile_ms > now_ms) continue;
-                if (latest_chain_set_ && latest_chain_.tip_height > archived.snapshot.height &&
-                    latest_chain_.tip_height - archived.snapshot.height >
-                        limits_.archived_reconcile_window_blocks)
-                    continue;
-                if (chosen_archived == nullptr ||
-                    archived.next_reconcile_ms < chosen_archived->next_reconcile_ms)
-                    chosen_archived = &archived;
-            }
+        // Archived candidates (maturity is not finality): low-frequency
+        // re-reconciliation while within the configured depth window.
+        for (auto& archived : archived_) {
+            if (!archived.snapshot.had_intention) continue;
+            if (archived.transition_in_flight) continue;
+            if (archived.next_reconcile_ms > now_ms) continue;
+            if (!archived_state_is_protected(archived.snapshot.state) &&
+                latest_chain_set_ && latest_chain_.tip_height > archived.snapshot.height &&
+                latest_chain_.tip_height - archived.snapshot.height >
+                    limits_.archived_reconcile_window_blocks)
+                continue;
+            consider_archived(archived);
         }
-        if (chosen == nullptr && chosen_archived == nullptr) return false;
+        if (!have_choice) return false;
         reconcile_ = ReconcilePlan{};
         reconcile_.active = true;
         reconcile_.stage = 0;
         reconcile_.started_ms = now_ms;
         reconcile_.deadline_ms =
             add_ms(now_ms, limits_.reconciliation_plan_deadline_ms);
-        if (chosen != nullptr) {
+        if (chosen_archived == nullptr) {
             reconcile_.candidate_key = chosen->key;
             reconcile_.candidate_hash = chosen->candidate->canonical_block_hash();
             reconcile_.candidate_height = chosen->candidate->height();
@@ -2654,6 +2719,7 @@ bool BlockSubmissionController::schedule_reconciliation(std::uint64_t now_ms) {
         ++cumulative_.reconciliation_errors;
         if (reconcile_.archived) {
             if (auto* archived = find_archived(reconcile_.candidate_key)) {
+                reset_replacement_pending(nullptr, archived);
                 archived->snapshot.last_observation =
                     ReconciliationObservation::inconclusive_contradictory;
                 archived->snapshot.inconclusive_cause =
@@ -2662,6 +2728,7 @@ bool BlockSubmissionController::schedule_reconciliation(std::uint64_t now_ms) {
                     add_ms(now_ms, limits_.archived_reconcile_interval_ms);
             }
         } else if (auto* record = find_by_key(reconcile_.candidate_key)) {
+            reset_replacement_pending(record, nullptr);
             record->last_observation = ReconciliationObservation::inconclusive_contradictory;
             record->inconclusive_cause = InconclusiveCause::internal_failure;
             record->next_reconcile_ms = add_ms(now_ms, limits_.reconciliation_interval_ms);
@@ -2680,6 +2747,7 @@ bool BlockSubmissionController::schedule_reconciliation(std::uint64_t now_ms) {
 void BlockSubmissionController::note_reconcile_timeout(std::uint64_t now_ms) {
     if (reconcile_.archived) {
         if (auto* archived = find_archived(reconcile_.candidate_key)) {
+            reset_replacement_pending(nullptr, archived);
             archived->snapshot.last_observation =
                 ReconciliationObservation::inconclusive_timeout;
             archived->next_reconcile_ms =
@@ -2688,6 +2756,7 @@ void BlockSubmissionController::note_reconcile_timeout(std::uint64_t now_ms) {
         return;
     }
     if (auto* record = find_by_key(reconcile_.candidate_key)) {
+        reset_replacement_pending(record, nullptr);
         record->last_observation = ReconciliationObservation::inconclusive_timeout;
         record->next_reconcile_ms = add_ms(now_ms, limits_.reconciliation_interval_ms);
     }
@@ -2753,6 +2822,7 @@ void BlockSubmissionController::tick(std::uint64_t now_ms,
         }
         on_persistence_failure(reason, now_ms);
     }
+    trim_archived_summaries();
     // Durable writes held under backpressure are retried first, in order.
     drain_deferred(now_ms);
     if (saturation_latch_pending_ && !saturation_latch_in_flight_)
@@ -2760,6 +2830,14 @@ void BlockSubmissionController::tick(std::uint64_t now_ms,
     if (pending_ && now_ms >= pending_->deadline_ms) expire_pending(now_ms);
     const bool authoritative = fresh_chain_is_authoritative(chain, now_ms);
     authorization_gate_->update_lease(chain, now_ms, authoritative);
+    const bool authority_lost =
+        latest_chain_set_ && latest_authority_ && !authoritative;
+    const bool chain_rolled_back =
+        latest_chain_set_ && latest_chain_.tip_known && chain.tip_known &&
+        (chain.tip_height < latest_chain_.tip_height ||
+         (chain.tip_height == latest_chain_.tip_height &&
+          chain.top_hash != latest_chain_.top_hash));
+    if (authority_lost || chain_rolled_back) reset_all_replacement_pending();
     latest_chain_ = chain;
     latest_authority_ = authoritative;
     latest_chain_set_ = true;
@@ -3216,6 +3294,7 @@ void BlockSubmissionController::handle_reconciliation_result(
             reconciliation_prerequisite_retry_after_ms_ =
                 add_ms(now_ms, base_interval);
         }
+        reset_replacement_pending(record, archived);
         set_observation(observation, cause);
         reconcile_ = ReconcilePlan{};
         note_reconciliation_diagnostic(candidate_hash, reason,
@@ -3224,6 +3303,7 @@ void BlockSubmissionController::handle_reconciliation_result(
 
     if (reconcile_.stage == 0) {
         if (result.error != RpcError::none || !result.info) {
+            reset_all_replacement_pending();
             if (is_timeout_error(result.error)) {
                 ++cumulative_.reconciliation_timeouts;
                 abort_plan("status_query_timeout",
@@ -3252,12 +3332,18 @@ void BlockSubmissionController::handle_reconciliation_result(
             status_usable = daemon_status_synchronized(info, false);
         }
         if (!status_usable) {
+            reset_all_replacement_pending();
             ++cumulative_.reconciliation_errors;
             abort_plan("status_untrusted_or_unsynchronized",
                        ReconciliationObservation::inconclusive_contradictory,
                        false, InconclusiveCause::transient, true);
             return;
         }
+        if (latest_chain_set_ && latest_chain_.tip_known &&
+            (info.height < latest_chain_.tip_height ||
+             (info.height == latest_chain_.tip_height &&
+              info.top_block_hash != latest_chain_.top_hash)))
+            reset_all_replacement_pending();
         reconcile_.chain_height = info.height;
         reconcile_.top_hash = info.top_block_hash;
         reconcile_.next_difficulty = info.difficulty;
@@ -3273,7 +3359,19 @@ void BlockSubmissionController::handle_reconciliation_result(
                 ++cumulative_.reconciliation_absences;
                 reconcile_.observation_absent = true;
                 reconcile_.observation_ready = true;
-                reconcile_.stage = 3;
+                const BlockState state =
+                    record != nullptr ? record->lifecycle.state()
+                                      : archived->snapshot.state;
+                if (state == BlockState::confirmed ||
+                    state == BlockState::matured) {
+                    // MP-011A-R4D: absence alone never orphans. Probe the
+                    // canonical header at the candidate height in this same
+                    // fenced plan.
+                    reconcile_.replacement_probe = true;
+                    reconcile_.stage = 2;
+                } else {
+                    reconcile_.stage = 3;
+                }
                 return;
             }
             if (is_timeout_error(result.error)) {
@@ -3334,7 +3432,17 @@ void BlockSubmissionController::handle_reconciliation_result(
 
     if (reconcile_.stage == 2) {
         if (result.error != RpcError::none || !result.header) {
-            if (is_timeout_error(result.error)) {
+            if (reconcile_.replacement_probe &&
+                result.error == RpcError::rpc_error &&
+                result.rpc_error_code == -2) {
+                // Chain rollback or lagging daemon: the candidate height is
+                // at/above the daemon tip. Never orphan; reset hysteresis for
+                // every pending record because the chain view regressed.
+                reset_all_replacement_pending();
+                ++cumulative_.stale_reconciliation_observations;
+                abort_plan("canonical_replacement_height_above_chain",
+                           ReconciliationObservation::stale_chain_changed, false);
+            } else if (is_timeout_error(result.error)) {
                 ++cumulative_.reconciliation_timeouts;
                 abort_plan("header_by_height_timeout",
                            ReconciliationObservation::inconclusive_timeout, false);
@@ -3347,8 +3455,26 @@ void BlockSubmissionController::handle_reconciliation_result(
             return;
         }
         const auto& header = *result.header;
-        if (header.untrusted || header.orphan_status ||
-            header.height != candidate_height || header.hash != candidate_hash) {
+        if (reconcile_.replacement_probe) {
+            if (header.untrusted || header.orphan_status ||
+                header.height != candidate_height ||
+                header.hash == candidate_hash || header.hash == Hash32{}) {
+                ++cumulative_.reconciliation_contradictions;
+                abort_plan("header_by_height_contradicts_canonical_absence",
+                           ReconciliationObservation::inconclusive_contradictory,
+                           false, InconclusiveCause::contradictory_evidence);
+                return;
+            }
+            if (reconcile_.chain_height <= candidate_height) {
+                reset_all_replacement_pending();
+                ++cumulative_.stale_reconciliation_observations;
+                abort_plan("canonical_replacement_header_above_chain_height",
+                           ReconciliationObservation::stale_chain_changed, false);
+                return;
+            }
+        } else if (header.untrusted || header.orphan_status ||
+                   header.height != candidate_height ||
+                   header.hash != candidate_hash) {
             ++cumulative_.reconciliation_contradictions;
             abort_plan("header_by_height_contradicts_header_by_hash",
                        ReconciliationObservation::inconclusive_contradictory,
@@ -3363,11 +3489,16 @@ void BlockSubmissionController::handle_reconciliation_result(
                        ReconciliationObservation::stale_chain_changed, false);
             return;
         }
-        reconcile_.height_hash_matches = true;
         reconcile_.header_depth = header.depth;
         reconcile_.header_height = header.height;
         reconcile_.header_hash = header.hash;
-        reconcile_.observation_canonical = true;
+        if (reconcile_.replacement_probe) {
+            reconcile_.replacement_hash = header.hash;
+            reconcile_.observation_replacement = true;
+        } else {
+            reconcile_.height_hash_matches = true;
+            reconcile_.observation_canonical = true;
+        }
         reconcile_.observation_ready = true;
         reconcile_.stage = 3;
         return;
@@ -3375,6 +3506,7 @@ void BlockSubmissionController::handle_reconciliation_result(
 
     // Stage 3: final fresh status consistency check before any transition.
     if (result.error != RpcError::none || !result.info) {
+        reset_all_replacement_pending();
         if (is_timeout_error(result.error)) {
             ++cumulative_.reconciliation_timeouts;
             abort_plan("final_status_timeout",
@@ -3399,12 +3531,17 @@ void BlockSubmissionController::handle_reconciliation_result(
         final_status_usable = daemon_status_synchronized(info, false);
     }
     if (!final_status_usable) {
+        reset_all_replacement_pending();
         ++cumulative_.reconciliation_errors;
         abort_plan("final_status_untrusted",
                    ReconciliationObservation::inconclusive_contradictory,
                    false, InconclusiveCause::transient, true);
         return;
     }
+    if (info.height < reconcile_.chain_height ||
+        (info.height == reconcile_.chain_height &&
+         info.top_block_hash != reconcile_.top_hash))
+        reset_all_replacement_pending();
     if (info.height != reconcile_.chain_height ||
         info.top_block_hash != reconcile_.top_hash ||
         !(info.difficulty == reconcile_.next_difficulty) ||
@@ -3415,6 +3552,27 @@ void BlockSubmissionController::handle_reconciliation_result(
         return;
     }
     if (reconcile_.observation_absent) {
+        if (reconcile_.replacement_probe) {
+            if (!reconcile_.observation_replacement ||
+                reconcile_.replacement_hash == Hash32{} ||
+                reconcile_.replacement_hash == candidate_hash ||
+                reconcile_.header_hash != reconcile_.replacement_hash ||
+                reconcile_.header_height != candidate_height) {
+                ++cumulative_.reconciliation_contradictions;
+                abort_plan("incomplete_canonical_replacement_evidence",
+                           ReconciliationObservation::inconclusive_contradictory,
+                           false, InconclusiveCause::contradictory_evidence);
+                return;
+            }
+            clear_reconciliation_diagnostics();
+            handle_canonical_replacement(
+                record, archived, now_ms, reconcile_.chain_height,
+                reconcile_.top_hash, candidate_hash, candidate_height,
+                reconcile_.replacement_hash, reconcile_.header_depth);
+            reconcile_ = ReconcilePlan{};
+            return;
+        }
+        reset_replacement_pending(record, archived);
         clear_reconciliation_diagnostics();
         set_observation(ReconciliationObservation::not_observable);
         reconcile_ = ReconcilePlan{};
@@ -3431,6 +3589,7 @@ void BlockSubmissionController::handle_reconciliation_result(
                        false, InconclusiveCause::contradictory_evidence);
             return;
         }
+        reset_replacement_pending(record, archived);
         if (record != nullptr) {
             apply_chain_observation(
                 *record, now_ms, reconcile_.chain_height, reconcile_.top_hash,
@@ -3451,6 +3610,7 @@ void BlockSubmissionController::handle_reconciliation_result(
     if (reconcile_.observation_canonical && reconcile_.height_hash_matches) {
         const std::uint64_t chain_height = reconcile_.chain_height;
         const Hash32 top_hash = reconcile_.top_hash;
+        reset_replacement_pending(record, archived);
         if (record != nullptr) {
             const bool matured_condition =
                 swap_tx_spendtime_unlocked(record->candidate->miner_tx_unlock_time(),
@@ -3475,12 +3635,233 @@ void BlockSubmissionController::handle_reconciliation_result(
                ReconciliationObservation::inconclusive_contradictory, false, InconclusiveCause::contradictory_evidence);
 }
 
+void BlockSubmissionController::reset_replacement_pending(ManagedCandidate* record,
+                                                          ArchivedRecord* archived) {
+    if (record != nullptr) {
+        record->replacement_streak = 0;
+        record->replacement_hash = Hash32{};
+    }
+    if (archived != nullptr) {
+        archived->replacement_streak = 0;
+        archived->replacement_hash = Hash32{};
+    }
+}
+
+void BlockSubmissionController::reset_all_replacement_pending() {
+    for (auto& record : candidates_) {
+        record.replacement_streak = 0;
+        record.replacement_hash = Hash32{};
+    }
+    for (auto& archived : archived_) {
+        archived.replacement_streak = 0;
+        archived.replacement_hash = Hash32{};
+    }
+}
+
+void BlockSubmissionController::commit_hot_canonical_replacement(
+    ManagedCandidate& record, BlockState before, std::uint64_t now_ms,
+    std::uint64_t chain_height, const Hash32& top_hash,
+    const Hash32& candidate_hash, std::uint64_t candidate_height,
+    const Hash32& replacement_hash, std::uint64_t replacement_depth) {
+    if (!record.candidate || record.lifecycle.state() != before) return;
+    ChainTransitionEvidence ev;
+    ev.observed_ms = now_ms;
+    ev.chain_height = chain_height;
+    ev.top_hash = top_hash;
+    ev.candidate_hash = candidate_hash;
+    ev.candidate_height = candidate_height;
+    ev.replacement_hash = replacement_hash;
+    ev.orphan_status = false;
+    ev.canonical = false;
+    ev.confirmations = 0;
+    ev.depth = replacement_depth;
+    ev.unlock_time = record.candidate->miner_tx_unlock_time();
+    ev.matured = false;
+    ev.state_before = before;
+    ev.state_after = BlockState::orphaned;
+    ev.event = "block_reorganized_out";
+    ev.observation = ReconciliationObservation::canonical_replaced;
+    if (!apply_event(record, BlockEvent::block_reorganized_out)) return;
+    record.canonical = false;
+    record.confirmations = 0;
+    record.chain_height = chain_height;
+    record.matured = false;
+    record.last_observation = ReconciliationObservation::canonical_replaced;
+    record.inconclusive_cause = InconclusiveCause::unclassified;
+    record.next_reconcile_ms = add_ms(now_ms, limits_.reconciliation_interval_ms);
+    record.replacement_streak = 0;
+    record.replacement_hash = Hash32{};
+    add_evidence(record, ev);
+    ++cumulative_.orphaned_blocks;
+    note_log("block_reorganized_out",
+             "\"block_hash\":\"" + hex_hash(candidate_hash) +
+                 "\",\"replacement_hash\":\"" + hex_hash(replacement_hash) +
+                 "\",\"chain_height\":" + std::to_string(chain_height) +
+                 ",\"confirmations\":0,\"top_hash\":\"" + hex_hash(top_hash) + "\"");
+    refresh_saturation();
+}
+
+void BlockSubmissionController::handle_canonical_replacement(
+    ManagedCandidate* record, ArchivedRecord* archived, std::uint64_t now_ms,
+    std::uint64_t chain_height, const Hash32& top_hash,
+    const Hash32& candidate_hash, std::uint64_t candidate_height,
+    const Hash32& replacement_hash, std::uint64_t replacement_depth) {
+    const BlockState current_state =
+        record != nullptr ? record->lifecycle.state() : archived->snapshot.state;
+    if (current_state != BlockState::confirmed &&
+        current_state != BlockState::matured) {
+        reset_replacement_pending(record, archived);
+        return;
+    }
+    auto set_observation = [&](ReconciliationObservation observation,
+                               InconclusiveCause cause) {
+        if (record != nullptr) {
+            record->last_observation = observation;
+            record->inconclusive_cause = cause;
+            record->next_reconcile_ms =
+                add_ms(now_ms, limits_.reconciliation_interval_ms);
+        } else {
+            archived->snapshot.last_observation = observation;
+            archived->snapshot.inconclusive_cause = cause;
+            archived->next_reconcile_ms =
+                add_ms(now_ms, limits_.archived_reconcile_interval_ms);
+        }
+    };
+    std::uint32_t& streak =
+        record != nullptr ? record->replacement_streak : archived->replacement_streak;
+    Hash32& stored =
+        record != nullptr ? record->replacement_hash : archived->replacement_hash;
+    if (streak == 0) {
+        streak = 1;
+        stored = replacement_hash;
+        set_observation(ReconciliationObservation::canonical_replaced,
+                        InconclusiveCause::unclassified);
+        note_log("reconciliation_canonical_replacement_pending",
+                 "\"block_hash\":\"" + hex_hash(candidate_hash) +
+                     "\",\"replacement_hash\":\"" + hex_hash(replacement_hash) +
+                     "\",\"chain_height\":" + std::to_string(chain_height) +
+                     ",\"depth\":" + std::to_string(replacement_depth) +
+                     ",\"streak\":1");
+        return;
+    }
+    if (!(stored == replacement_hash)) {
+        const Hash32 previous = stored;
+        reset_replacement_pending(record, archived);
+        ++cumulative_.reconciliation_contradictions;
+        set_observation(ReconciliationObservation::inconclusive_contradictory,
+                        InconclusiveCause::contradictory_evidence);
+        note_reconciliation_diagnostic(candidate_hash,
+                                       "canonical_replacement_hash_changed", false);
+        note_log("reconciliation_canonical_replacement_changed",
+                 "\"block_hash\":\"" + hex_hash(candidate_hash) +
+                     "\",\"previous_replacement_hash\":\"" + hex_hash(previous) +
+                     "\",\"replacement_hash\":\"" + hex_hash(replacement_hash) + "\"");
+        return;
+    }
+    if (streak < 2) streak = 2;
+    set_observation(ReconciliationObservation::canonical_replaced,
+                    InconclusiveCause::unclassified);
+    if (archived != nullptr) {
+        apply_archived_observation(
+            *archived, now_ms, chain_height, top_hash, false, false,
+            replacement_depth, ReconciliationObservation::canonical_replaced,
+            replacement_hash);
+        return;
+    }
+    if (record == nullptr || !record->candidate) return;
+    const bool durable = persistence_configured() && record->has_intention;
+    const BlockState before = record->lifecycle.state();
+    if (durable && persistence_.capacity) {
+        const PersistenceCapacity c = persistence_.capacity();
+        const bool refuse =
+            c.evidence_remaining == 0 ||
+            (c.evidence_per_candidate_limit != 0 &&
+             record->durable_evidence_count + 1 > c.evidence_per_candidate_limit);
+        if (refuse) {
+            ++cumulative_.evidence_bound_refusals;
+            record->evidence_bound_reached = true;
+            note_log("chain_evidence_bound_reached",
+                     "\"block_hash\":\"" + hex_hash(candidate_hash) +
+                         "\",\"event\":\"block_reorganized_out\"");
+            return;
+        }
+    }
+    if (!durable) {
+        commit_hot_canonical_replacement(
+            *record, before, now_ms, chain_height, top_hash, candidate_hash,
+            candidate_height, replacement_hash, replacement_depth);
+        return;
+    }
+    PersistenceCommand cmd;
+    cmd.type = PersistenceCommandType::record_chain_evidence;
+    cmd.candidate_admission_sequence = record->key;
+    cmd.new_state = BlockState::orphaned;
+    cmd.confirmations = 0;
+    cmd.chain_height = chain_height;
+    cmd.canonical = false;
+    cmd.matured = false;
+    PersistedChainEvidence pe;
+    pe.candidate_admission_sequence = record->key;
+    pe.observed_ms = now_ms;
+    pe.chain_height = chain_height;
+    pe.top_hash = top_hash;
+    pe.candidate_hash = candidate_hash;
+    pe.candidate_height = candidate_height;
+    pe.replacement_hash = replacement_hash;
+    pe.orphan_status = false;
+    pe.canonical = false;
+    pe.confirmations = 0;
+    pe.depth = replacement_depth;
+    pe.unlock_time = record->candidate->miner_tx_unlock_time();
+    pe.matured = false;
+    pe.state_before = before;
+    pe.state_after = BlockState::orphaned;
+    pe.event = "block_reorganized_out";
+    pe.observation = ReconciliationObservation::canonical_replaced;
+    cmd.chain_evidence = std::move(pe);
+    const std::uint64_t key = record->key;
+    cmd.result_completion =
+        [this, key, before, now_ms, chain_height, top_hash, candidate_hash,
+         candidate_height, replacement_hash,
+         replacement_depth](const PersistenceWriteResult& r) {
+            ManagedCandidate* rec = find_by_key(key);
+            if (!r.committed()) {
+                if (rec != nullptr) {
+                    if (rec->durable_evidence_count != 0)
+                        --rec->durable_evidence_count;
+                    rec->replacement_transition_in_flight = false;
+                }
+                handle_write_failure(
+                    r, "record_chain_evidence canonical_replacement seq=" +
+                           std::to_string(key),
+                    current_owner_now_ms());
+                return;
+            }
+            if (rec == nullptr) return;
+            rec->replacement_transition_in_flight = false;
+            commit_hot_canonical_replacement(
+                *rec, before, now_ms, chain_height, top_hash, candidate_hash,
+                candidate_height, replacement_hash, replacement_depth);
+        };
+    record->replacement_transition_in_flight = true;
+    ++record->durable_evidence_count;
+    if (!persist(std::move(cmd), now_ms)) {
+        record->replacement_transition_in_flight = false;
+        if (record->durable_evidence_count != 0)
+            --record->durable_evidence_count;
+    }
+}
+
 void BlockSubmissionController::apply_chain_observation(
     ManagedCandidate& record, std::uint64_t now_ms, std::uint64_t chain_height,
     const Hash32& top_hash, bool canonical, bool orphan_status,
     std::uint64_t header_height, const Hash32& header_hash, std::uint64_t depth,
     bool matured_condition, ReconciliationObservation observation) {
     if (!record.candidate) return;
+    if (observation != ReconciliationObservation::canonical_replaced) {
+        record.replacement_streak = 0;
+        record.replacement_hash = Hash32{};
+    }
     const BlockState state_before = record.lifecycle.state();
     record.chain_height = chain_height;
     record.canonical = canonical;
@@ -3562,6 +3943,7 @@ void BlockSubmissionController::apply_chain_observation(
             pe.top_hash = ev.top_hash;
             pe.candidate_hash = ev.candidate_hash;
             pe.candidate_height = ev.candidate_height;
+            pe.replacement_hash = ev.replacement_hash;
             pe.orphan_status = ev.orphan_status;
             pe.canonical = ev.canonical;
             pe.confirmations = ev.confirmations;
@@ -3788,14 +4170,15 @@ BlockLifecycleMetrics BlockSubmissionController::metrics() const {
             state == BlockState::submission_not_sent)
             ++s.pending_reconciliation;
         const auto observation = record.last_observation;
-        if (!record.archive_in_flight &&
-            (state == BlockState::accepted ||
-             state == BlockState::unknown_outcome ||
-             state == BlockState::confirmed ||
-             state == BlockState::matured ||
-             state == BlockState::orphaned ||
-             state == BlockState::rejected ||
-             state == BlockState::submission_not_sent) &&
+        const bool reconcilable =
+            state == BlockState::accepted ||
+            state == BlockState::unknown_outcome ||
+            state == BlockState::confirmed ||
+            state == BlockState::matured ||
+            state == BlockState::orphaned ||
+            state == BlockState::rejected ||
+            state == BlockState::submission_not_sent;
+        if (!record.archive_in_flight && reconcilable &&
             (observation == ReconciliationObservation::inconclusive_contradictory ||
              observation == ReconciliationObservation::inconclusive_timeout)) {
             ++s.unresolved_reconciliation_failures;
@@ -3803,21 +4186,61 @@ BlockLifecycleMetrics BlockSubmissionController::metrics() const {
                 is_genuine_reconciliation_failure(record.inconclusive_cause))
                 ++s.genuine_reconciliation_failures;
         }
+        if (!record.archive_in_flight && reconcilable &&
+            observation == ReconciliationObservation::not_observable) {
+            ++s.unresolved_absence_reconciliation;
+        }
+        if ((state == BlockState::confirmed || state == BlockState::matured) &&
+            record.replacement_streak != 0) {
+            ++s.pending_canonical_replacement;
+        }
+    }
+    auto count_archived_state = [&](BlockState state) {
+        switch (state) {
+        case BlockState::confirmed: ++s.archived_confirmed; break;
+        case BlockState::matured: ++s.archived_matured; break;
+        case BlockState::orphaned: ++s.archived_orphaned; break;
+        case BlockState::rejected: ++s.archived_rejected; break;
+        case BlockState::submission_not_sent: ++s.archived_not_sent; break;
+        case BlockState::admitted:
+        case BlockState::awaiting_eligibility: ++s.archived_abandoned_stale; break;
+        default: break;
+        }
+    };
+    if (persistence_configured()) {
+        s.archived_total = archived_states_.size();
+        for (const auto& [sequence, state] : archived_states_) {
+            (void)sequence;
+            count_archived_state(state);
+        }
+    } else {
+        // No durable history exists without persistence: the bounded
+        // in-memory summary set is the complete retained archived ledger.
+        s.archived_total = archived_.size();
+        for (const auto& archived : archived_)
+            count_archived_state(archived.snapshot.state);
     }
     for (const auto& archived : archived_) {
         const auto& snap = archived.snapshot;
-        if (!snap.had_intention ||
-            (snap.last_observation != ReconciliationObservation::inconclusive_contradictory &&
-             snap.last_observation != ReconciliationObservation::inconclusive_timeout))
-            continue;
-        if (latest_chain_set_ && latest_chain_.tip_height > snap.height &&
+        if (!snap.had_intention) continue;
+        if (!archived_state_is_protected(snap.state) &&
+            latest_chain_set_ && latest_chain_.tip_height > snap.height &&
             latest_chain_.tip_height - snap.height >
                 limits_.archived_reconcile_window_blocks)
             continue;
-        ++s.unresolved_reconciliation_failures;
-        if (snap.last_observation == ReconciliationObservation::inconclusive_contradictory &&
-            is_genuine_reconciliation_failure(snap.inconclusive_cause))
-            ++s.genuine_reconciliation_failures;
+        if (snap.last_observation == ReconciliationObservation::inconclusive_contradictory ||
+            snap.last_observation == ReconciliationObservation::inconclusive_timeout) {
+            ++s.unresolved_reconciliation_failures;
+            if (snap.last_observation == ReconciliationObservation::inconclusive_contradictory &&
+                is_genuine_reconciliation_failure(snap.inconclusive_cause))
+                ++s.genuine_reconciliation_failures;
+        }
+        if (snap.last_observation == ReconciliationObservation::not_observable)
+            ++s.unresolved_absence_reconciliation;
+        if ((snap.state == BlockState::confirmed ||
+             snap.state == BlockState::matured) &&
+            archived.replacement_streak != 0)
+            ++s.pending_canonical_replacement;
     }
     s.total_candidates = candidates_.size();
     s.dedup_identities = dedup_index_.size() + archived_identities_.size();
@@ -3918,10 +4341,12 @@ std::uint64_t BlockSubmissionController::next_wake_ms(std::uint64_t now_ms) cons
             state == BlockState::orphaned ||
             state == BlockState::rejected ||
             state == BlockState::submission_not_sent) {
-            const std::uint64_t due =
-                std::max(record.next_reconcile_ms,
-                         reconciliation_prerequisite_retry_after_ms_);
-            consider(due);
+            if (!record.archive_in_flight && !record.replacement_transition_in_flight) {
+                const std::uint64_t due =
+                    std::max(record.next_reconcile_ms,
+                             reconciliation_prerequisite_retry_after_ms_);
+                consider(due);
+            }
         }
         // Retention: archive_reason_for() archives terminal attempted
         // candidates once the hold elapses (run_retention on tick). Only a
@@ -3929,10 +4354,11 @@ std::uint64_t BlockSubmissionController::next_wake_ms(std::uint64_t now_ms) cons
         // blocked (intention/archive in flight, deferred writes, pending
         // command) is unblocked by a signalled completion or result, so it
         // must not turn into an immediate-poll spin.
-        if ((state == BlockState::matured || state == BlockState::orphaned ||
-             state == BlockState::rejected ||
+        if ((state == BlockState::confirmed || state == BlockState::matured ||
+             state == BlockState::orphaned || state == BlockState::rejected ||
              state == BlockState::submission_not_sent) &&
-            record.lifecycle.submission_attempts() != 0 && !record.archive_in_flight) {
+            record.lifecycle.submission_attempts() != 0 && !record.archive_in_flight &&
+            !record.replacement_transition_in_flight) {
             if (candidates_.size() >= hot_soft_limit()) {
                 if (deferred_.empty() && has_reclaimable_terminal_candidate(now_ms)) {
                     consider(now_ms);
@@ -3949,7 +4375,8 @@ std::uint64_t BlockSubmissionController::next_wake_ms(std::uint64_t now_ms) cons
         }
     }
     for (const auto& archived : archived_) {
-        if (!archived.snapshot.had_intention) continue;
+        if (!archived.snapshot.had_intention || archived.transition_in_flight)
+            continue;
         consider(std::max(archived.next_reconcile_ms,
                           reconciliation_prerequisite_retry_after_ms_));
     }
@@ -4095,14 +4522,27 @@ bool BlockSubmissionController::restore_from_recovery(const RecoveryData& recove
         candidates_.push_back(std::move(record));
         note_candidate_template_retained(candidates_.back());
     }
-    // Archived summaries: the most recent max_archived_summaries are kept for
-    // re-reconciliation; all archived identities feed the bounded dedup window.
+    // Archived summaries: every protected canonical confirmed-immature row is
+    // retained in addition to the configured unprotected summary budget. Only
+    // unprotected summaries consume max_archived_summaries, newest first. All
+    // archived identities feed the bounded dedup window.
     const auto& archived = recovery.archived();
-    const std::size_t keep = std::min(archived.size(), limits_.max_archived_summaries);
+    std::size_t protected_archived = 0;
+    for (const auto& a : archived)
+        if (archived_state_is_protected(a.lifecycle_state())) ++protected_archived;
+    const std::size_t unprotected_keep = limits_.max_archived_summaries;
+    std::size_t unprotected_total = archived.size() - protected_archived;
+    std::size_t unprotected_skip =
+        unprotected_total > unprotected_keep ? unprotected_total - unprotected_keep : 0;
     for (std::size_t i = 0; i < archived.size(); ++i) {
         const auto& a = archived[i];
         remember_archived_identity(a.canonical_block_hash());
-        if (i + keep < archived.size()) continue;
+        if (persistence_configured())
+            archived_states_[a.admission_sequence()] = a.lifecycle_state();
+        if (!archived_state_is_protected(a.lifecycle_state()) && unprotected_skip > 0) {
+            --unprotected_skip;
+            continue;
+        }
         ArchivedRecord r;
         r.snapshot.admission_sequence = a.admission_sequence();
         r.snapshot.block_hash = a.canonical_block_hash();
@@ -4148,6 +4588,15 @@ const char* BlockSubmissionController::archive_reason_for(const ManagedCandidate
     const bool terminal_window = held || allow_early;
     const bool attempted = record.lifecycle.submission_attempts() != 0;
     switch (state) {
+    case BlockState::confirmed: {
+        // MP-011A-R2: canonical confirmed but immature candidates may leave
+        // the hot ledger under pressure or after the hold. The durable row is
+        // protected from pruning and retained for reconciliation coverage
+        // until maturity or reorganization makes it terminal.
+        if (!record.canonical || record.matured || !attempted) return nullptr;
+        if (persistence_configured() && !record.has_intention) return nullptr;
+        return terminal_window ? "confirmed_immature" : nullptr;
+    }
     case BlockState::matured:
         return terminal_window && attempted ? "matured" : nullptr;
     case BlockState::orphaned:
@@ -4165,8 +4614,8 @@ const char* BlockSubmissionController::archive_reason_for(const ManagedCandidate
             return "abandoned_stale";
         return nullptr;
     default:
-        // accepted, unknown_outcome, confirmed, submission_attempted and
-        // pre-admission states are unresolved: never archived.
+        // accepted, unknown_outcome, submission_attempted and pre-admission
+        // states are unresolved: never archived.
         return nullptr;
     }
 }
@@ -4186,7 +4635,8 @@ void BlockSubmissionController::run_retention(std::uint64_t now_ms) {
     }
     std::vector<std::pair<std::uint64_t, const char*>> due;
     for (const auto& record : candidates_) {
-        if (record.archive_in_flight || !record.durable_admitted) continue;
+        if (record.archive_in_flight || record.replacement_transition_in_flight ||
+            !record.durable_admitted) continue;
         if (intention_in_flight_.count(record.key) != 0) continue;
         if (pending_ && pending_->candidate_key == record.key) continue;
         if (reconcile_.active && !reconcile_.archived && reconcile_.candidate_key == record.key)
@@ -4194,11 +4644,17 @@ void BlockSubmissionController::run_retention(std::uint64_t now_ms) {
         if (const char* reason = archive_reason_for(record, now_ms, hot_pressure))
             due.emplace_back(record.key, reason);
     }
+    // MP-011A-R4A: while archive capacity is refusing writes, only one probe
+    // is issued per backoff window. A refusal then stops the pass instead of
+    // retrying every due row in a write/log storm. The backoff resets as soon
+    // as archived contents change (maturity/reorganization/prune/commit).
+    const bool probe_only = archive_backoff_active_;
     for (const auto& [key, reason] : due) {
         ManagedCandidate* record = find_by_key(key);
         if (record == nullptr) continue;
         if (!persistence_configured()) {
             complete_archive(key, reason, now_ms);
+            if (probe_only) return;
             continue;
         }
         if (!deferred_.empty()) return; // archive only after ordered writes drain
@@ -4216,14 +4672,23 @@ void BlockSubmissionController::run_retention(std::uint64_t now_ms) {
             ManagedCandidate* rec = find_by_key(key);
             if (rec != nullptr) rec->archive_in_flight = false;
             if (r.committed()) {
+                reset_archive_capacity_backoff();
                 complete_archive(key, reason_text, completed_now,
                                  r.pruned_archived_sequences);
                 return;
             }
             if (rec != nullptr) rec->state_entered_ms = completed_now; // back off
-            retention_retry_after_ms_ =
-                add_ms(completed_now,
-                       std::max<std::uint64_t>(1, limits_.eligibility_retry_ms));
+            if (r.status == PersistenceWriteStatus::rejected_storage_bound) {
+                note_archive_capacity_refusal(completed_now);
+                latch_storage_saturation(
+                    "durable_storage_bound:archive_candidate seq=" +
+                        std::to_string(key) + ":" + r.error,
+                    completed_now);
+            } else {
+                retention_retry_after_ms_ =
+                    add_ms(completed_now,
+                           std::max<std::uint64_t>(1, limits_.eligibility_retry_ms));
+            }
             handle_write_failure(r, "archive_candidate seq=" + std::to_string(key), completed_now);
         };
         if (!persist_now(std::move(cmd))) {
@@ -4233,7 +4698,29 @@ void BlockSubmissionController::run_retention(std::uint64_t now_ms) {
             return; // persistence backpressure: bounded retry, no busy loop
         }
         record->archive_in_flight = true;
+        if (probe_only) return;
     }
+}
+
+void BlockSubmissionController::note_archive_capacity_refusal(std::uint64_t now_ms) {
+    const std::uint64_t base =
+        std::max<std::uint64_t>(1, limits_.eligibility_retry_ms);
+    const std::uint64_t cap = std::max<std::uint64_t>(base, 30000);
+    if (!archive_backoff_active_) {
+        archive_backoff_active_ = true;
+        archive_backoff_delay_ms_ = base;
+    } else if (now_ms >= retention_retry_after_ms_) {
+        archive_backoff_delay_ms_ =
+            archive_backoff_delay_ms_ > cap / 2 ? cap : archive_backoff_delay_ms_ * 2;
+    }
+    retention_retry_after_ms_ = add_ms(now_ms, archive_backoff_delay_ms_);
+}
+
+void BlockSubmissionController::reset_archive_capacity_backoff() {
+    if (!archive_backoff_active_) return;
+    archive_backoff_active_ = false;
+    archive_backoff_delay_ms_ = 0;
+    retention_retry_after_ms_ = 0;
 }
 
 void BlockSubmissionController::complete_archive(std::uint64_t key, const std::string& reason,
@@ -4262,6 +4749,8 @@ void BlockSubmissionController::complete_archive(std::uint64_t key, const std::s
     s.archive_reason = reason;
     s.last_observation = it->last_observation;
     s.inconclusive_cause = it->inconclusive_cause;
+    archived.replacement_streak = it->replacement_streak;
+    archived.replacement_hash = it->replacement_hash;
     archived.next_reconcile_ms = add_ms(now_ms, limits_.archived_reconcile_interval_ms);
     const Hash32 hash = s.block_hash;
     for (auto g = attempt_generation_index_.begin(); g != attempt_generation_index_.end();) {
@@ -4270,14 +4759,14 @@ void BlockSubmissionController::complete_archive(std::uint64_t key, const std::s
     }
     dedup_index_.erase(hash);
     note_candidate_template_released(*it);
+    if (persistence_configured()) archived_states_[key] = s.state;
     candidates_.erase(it);
     remember_archived_identity(hash);
-    if (limits_.max_archived_summaries != 0) {
-        while (archived_.size() >= limits_.max_archived_summaries)
-            archived_.erase(archived_.begin());
-        archived_.push_back(std::move(archived));
-    }
+    archived_.push_back(std::move(archived));
+    // Pruned durable rows must leave memory before summary trimming so a
+    // dead summary cannot consume a slot and evict a live one.
     for (const std::uint64_t pruned : pruned_sequences) forget_archived(pruned);
+    trim_archived_summaries();
     ++cumulative_.candidates_archived;
     note_log("candidate_archived",
              "\"block_hash\":\"" + hex_hash(hash) + "\",\"admission_sequence\":" +
@@ -4285,10 +4774,35 @@ void BlockSubmissionController::complete_archive(std::uint64_t key, const std::s
     refresh_saturation();
 }
 
+void BlockSubmissionController::trim_archived_summaries() {
+    std::size_t unprotected_archived = 0;
+    for (const auto& archived : archived_)
+        if (!archived_state_is_protected(archived.snapshot.state)) ++unprotected_archived;
+    while (unprotected_archived > limits_.max_archived_summaries) {
+        bool removed = false;
+        for (auto it = archived_.begin(); it != archived_.end(); ++it) {
+            if (archived_state_is_protected(it->snapshot.state)) continue;
+            if (reconcile_.active && reconcile_.archived &&
+                reconcile_.candidate_key == it->snapshot.admission_sequence)
+                continue;
+            if (pending_ && pending_->candidate_key == it->snapshot.admission_sequence &&
+                pending_->kind != SubmissionRpcKind::submit_block)
+                continue;
+            if (it->transition_in_flight) continue;
+            archived_.erase(it);
+            --unprotected_archived;
+            removed = true;
+            break;
+        }
+        if (!removed) break;
+    }
+}
+
 void BlockSubmissionController::forget_archived(std::uint64_t sequence) {
     // Durable retention pruned this archived row (and its children). Remove
     // the in-memory summary and abandon any reconciliation work that still
     // targets it. The durable tombstone keeps canonical deduplication.
+    archived_states_.erase(sequence);
     archived_.erase(std::remove_if(archived_.begin(), archived_.end(),
                                    [sequence](const ArchivedRecord& r) {
                                        return r.snapshot.admission_sequence == sequence;
@@ -4299,6 +4813,7 @@ void BlockSubmissionController::forget_archived(std::uint64_t sequence) {
     if (pending_ && pending_->candidate_key == sequence &&
         pending_->kind != SubmissionRpcKind::submit_block)
         pending_.reset();
+    reset_archive_capacity_backoff();
     note_log("archived_pruned",
              "\"admission_sequence\":" + std::to_string(sequence));
 }
@@ -4306,111 +4821,195 @@ void BlockSubmissionController::forget_archived(std::uint64_t sequence) {
 void BlockSubmissionController::apply_archived_observation(
     ArchivedRecord& archived, std::uint64_t now_ms, std::uint64_t chain_height,
     const Hash32& top_hash, bool canonical, bool orphan_status, std::uint64_t depth,
-    ReconciliationObservation observation) {
+    ReconciliationObservation observation, const Hash32& replacement_hash) {
     auto& s = archived.snapshot;
+    if (archived.transition_in_flight) return;
+    if (observation != ReconciliationObservation::canonical_replaced) {
+        archived.replacement_streak = 0;
+        archived.replacement_hash = Hash32{};
+    }
     const bool matured_condition =
         canonical && swap_tx_spendtime_unlocked(s.miner_tx_unlock_time, chain_height, 0);
     const std::uint64_t confirmations =
         canonical && chain_height > s.height ? chain_height - s.height : 0;
-    auto transition = [&](const char* event, BlockState after) {
-        const BlockState before = s.state;
-        if (!chain_evidence_transition_valid(event, before, after)) return false;
-        const bool durable = persistence_configured() && s.had_intention;
-        if (durable && persistence_.capacity) {
-            const PersistenceCapacity c = persistence_.capacity();
-            // Archived reconciliation has its own total headroom. Active
-            // evidence capacity belongs to hot candidates and must not gate
-            // or be consumed by retired history.
-            if (c.archived_evidence_remaining == 0 ||
-                (c.evidence_per_candidate_limit != 0 &&
-                 s.evidence_count + 1 > c.evidence_per_candidate_limit)) {
-                ++cumulative_.evidence_bound_refusals;
-                note_log("chain_evidence_bound_reached",
-                         "\"block_hash\":\"" + hex_hash(s.block_hash) +
-                             "\",\"event\":" + json_quote(event) + ",\"archived\":true");
-                return false;
-            }
-        }
-        ChainTransitionEvidence ev;
-        ev.observed_ms = now_ms;
-        ev.chain_height = chain_height;
-        ev.top_hash = top_hash;
-        ev.candidate_hash = s.block_hash;
-        ev.candidate_height = s.height;
-        ev.orphan_status = orphan_status;
-        ev.canonical = canonical;
-        ev.confirmations = confirmations;
-        ev.depth = depth;
-        ev.unlock_time = s.miner_tx_unlock_time;
-        ev.matured = after == BlockState::matured;
-        ev.state_before = before;
-        ev.state_after = after;
-        ev.event = event;
-        ev.observation = observation;
-        s.state = after;
-        s.canonical = canonical;
-        s.confirmations = canonical ? confirmations : 0;
-        s.chain_height = chain_height;
-        s.matured = after == BlockState::matured;
-        ++s.evidence_count;
-        ++cumulative_.archived_transitions;
-        if (durable) {
-            PersistenceCommand cmd;
-            cmd.type = PersistenceCommandType::record_chain_evidence;
-            cmd.candidate_admission_sequence = s.admission_sequence;
-            cmd.new_state = after;
-            cmd.confirmations = s.confirmations;
-            cmd.chain_height = chain_height;
-            cmd.canonical = canonical;
-            cmd.matured = s.matured;
-            PersistedChainEvidence pe;
-            pe.candidate_admission_sequence = s.admission_sequence;
-            pe.observed_ms = ev.observed_ms;
-            pe.chain_height = ev.chain_height;
-            pe.top_hash = ev.top_hash;
-            pe.candidate_hash = ev.candidate_hash;
-            pe.candidate_height = ev.candidate_height;
-            pe.orphan_status = ev.orphan_status;
-            pe.canonical = ev.canonical;
-            pe.confirmations = ev.confirmations;
-            pe.depth = ev.depth;
-            pe.unlock_time = ev.unlock_time;
-            pe.matured = ev.matured;
-            pe.state_before = ev.state_before;
-            pe.state_after = ev.state_after;
-            pe.event = ev.event;
-            pe.observation = ev.observation;
-            cmd.chain_evidence = std::move(pe);
-            const std::uint64_t seq = s.admission_sequence;
-            cmd.result_completion = [this, seq](const PersistenceWriteResult& r) {
-                if (r.committed()) return;
-                handle_write_failure(r, "record_chain_evidence archived seq=" + std::to_string(seq),
-                                     current_owner_now_ms());
-            };
-            persist(std::move(cmd), now_ms);
-        }
-        note_log(event, "\"block_hash\":\"" + hex_hash(s.block_hash) +
-                            "\",\"archived\":true,\"chain_height\":" +
-                            std::to_string(chain_height) + ",\"confirmations\":" +
-                            std::to_string(s.confirmations));
-        return true;
-    };
+
+    std::string event;
+    BlockState after = s.state;
     if (canonical) {
         if (s.state == BlockState::orphaned || s.state == BlockState::rejected ||
             s.state == BlockState::submission_not_sent) {
-            if (transition("block_canonical_restored", BlockState::confirmed)) {
-                ++cumulative_.restored_blocks;
-                ++cumulative_.confirmed_blocks;
-            }
-        }
-        if (s.state == BlockState::confirmed && matured_condition) {
-            if (transition("block_matured", BlockState::matured)) ++cumulative_.matured_blocks;
+            event = "block_canonical_restored";
+            after = BlockState::confirmed;
+        } else if (s.state == BlockState::confirmed && matured_condition) {
+            event = "block_matured";
+            after = BlockState::matured;
         } else if (s.state == BlockState::matured && !matured_condition) {
-            if (transition("block_maturity_revoked", BlockState::confirmed))
-                ++cumulative_.maturity_revocations;
+            event = "block_maturity_revoked";
+            after = BlockState::confirmed;
         }
-    } else if (s.state == BlockState::confirmed || s.state == BlockState::matured) {
-        if (transition("block_reorganized_out", BlockState::orphaned)) ++cumulative_.orphaned_blocks;
+    } else if (s.state == BlockState::confirmed ||
+               s.state == BlockState::matured) {
+        event = "block_reorganized_out";
+        after = BlockState::orphaned;
+    }
+
+    if (event.empty()) {
+        // No lifecycle transition: refresh observation progress so archived
+        // confirmation counts, canonical status and chain height do not stay
+        // frozen at archival time.
+        s.canonical = canonical;
+        s.confirmations = canonical ? confirmations : 0;
+        s.chain_height = chain_height;
+        s.matured = s.state == BlockState::matured;
+        if (persistence_configured())
+            archived_states_[s.admission_sequence] = s.state;
+        return;
+    }
+    if (!chain_evidence_transition_valid(event, s.state, after)) return;
+
+    const bool durable = persistence_configured() && s.had_intention;
+    if (durable && persistence_.capacity) {
+        const PersistenceCapacity c = persistence_.capacity();
+        // Archived reconciliation has its own total headroom. Active evidence
+        // capacity belongs to hot candidates and must not gate or be consumed
+        // by retired history.
+        if (c.archived_evidence_remaining == 0 ||
+            (c.evidence_per_candidate_limit != 0 &&
+             s.evidence_count + 1 > c.evidence_per_candidate_limit)) {
+            ++cumulative_.evidence_bound_refusals;
+            note_log("chain_evidence_bound_reached",
+                     "\"block_hash\":\"" + hex_hash(s.block_hash) +
+                         "\",\"event\":" + json_quote(event) + ",\"archived\":true");
+            return;
+        }
+    }
+
+    const BlockState before = s.state;
+    const std::uint64_t seq = s.admission_sequence;
+    const Hash32 block_hash = s.block_hash;
+    const std::uint64_t block_height = s.height;
+    const std::uint64_t unlock_time = s.miner_tx_unlock_time;
+    const std::uint64_t settled_confirmations = canonical ? confirmations : 0;
+    const bool settled_matured = after == BlockState::matured;
+    const bool followup_maturity =
+        canonical && event == "block_canonical_restored" && matured_condition;
+
+    ChainTransitionEvidence ev;
+    ev.observed_ms = now_ms;
+    ev.chain_height = chain_height;
+    ev.top_hash = top_hash;
+    ev.candidate_hash = block_hash;
+    ev.candidate_height = block_height;
+    ev.replacement_hash = replacement_hash;
+    ev.orphan_status = orphan_status;
+    ev.canonical = canonical;
+    ev.confirmations = confirmations;
+    ev.depth = depth;
+    ev.unlock_time = unlock_time;
+    ev.matured = settled_matured;
+    ev.state_before = before;
+    ev.state_after = after;
+    ev.event = event;
+    ev.observation = observation;
+
+    // Apply the in-memory lifecycle state only when the corresponding durable
+    // evidence transaction commits (or immediately when no durable evidence
+    // is required). A refusal therefore leaves memory equal to the durable
+    // row and the next reconciliation observation can retry cleanly.
+    auto commit_transition = [this, seq, event, before, after, canonical,
+                              settled_confirmations, chain_height, top_hash,
+                              now_ms, depth, observation, followup_maturity,
+                              replacement_hash]() {
+        ArchivedRecord* row = find_archived(seq);
+        if (row == nullptr) return;
+        auto& snap = row->snapshot;
+        snap.state = after;
+        if (persistence_configured()) archived_states_[seq] = after;
+        reset_archive_capacity_backoff();
+        snap.canonical = canonical;
+        snap.confirmations = settled_confirmations;
+        snap.chain_height = chain_height;
+        snap.matured = after == BlockState::matured;
+        ++snap.evidence_count;
+        ++cumulative_.archived_transitions;
+        if (event == "block_canonical_restored") {
+            if (before == BlockState::orphaned) ++cumulative_.restored_blocks;
+            ++cumulative_.confirmed_blocks;
+        } else if (event == "block_matured") {
+            ++cumulative_.matured_blocks;
+        } else if (event == "block_maturity_revoked") {
+            ++cumulative_.maturity_revocations;
+        } else if (event == "block_reorganized_out") {
+            ++cumulative_.orphaned_blocks;
+        }
+        if (observation == ReconciliationObservation::canonical_replaced) {
+            row->replacement_streak = 0;
+            row->replacement_hash = Hash32{};
+        }
+        note_log(event, "\"block_hash\":\"" + hex_hash(snap.block_hash) +
+                            "\",\"archived\":true,\"chain_height\":" +
+                            std::to_string(chain_height) + ",\"confirmations\":" +
+                            std::to_string(snap.confirmations) +
+                            (observation == ReconciliationObservation::canonical_replaced
+                                 ? ",\"replacement_hash\":\"" +
+                                       hex_hash(replacement_hash) + "\""
+                                 : std::string{}));
+        if (followup_maturity) {
+            // The same coherent observation proved canonical restoration and
+            // maturity; continue through the legal confirmed -> matured step.
+            apply_archived_observation(*row, now_ms, chain_height, top_hash,
+                                       true, false, depth, observation);
+        }
+    };
+
+    if (!durable) {
+        commit_transition();
+        return;
+    }
+
+    PersistenceCommand cmd;
+    cmd.type = PersistenceCommandType::record_chain_evidence;
+    cmd.candidate_admission_sequence = seq;
+    cmd.new_state = after;
+    cmd.confirmations = settled_confirmations;
+    cmd.chain_height = chain_height;
+    cmd.canonical = canonical;
+    cmd.matured = settled_matured;
+    PersistedChainEvidence pe;
+    pe.candidate_admission_sequence = seq;
+    pe.observed_ms = ev.observed_ms;
+    pe.chain_height = ev.chain_height;
+    pe.top_hash = ev.top_hash;
+    pe.candidate_hash = ev.candidate_hash;
+    pe.candidate_height = ev.candidate_height;
+    pe.replacement_hash = ev.replacement_hash;
+    pe.orphan_status = ev.orphan_status;
+    pe.canonical = ev.canonical;
+    pe.confirmations = ev.confirmations;
+    pe.depth = ev.depth;
+    pe.unlock_time = ev.unlock_time;
+    pe.matured = ev.matured;
+    pe.state_before = ev.state_before;
+    pe.state_after = ev.state_after;
+    pe.event = ev.event;
+    pe.observation = ev.observation;
+    cmd.chain_evidence = std::move(pe);
+    cmd.result_completion =
+        [this, seq, commit = std::move(commit_transition)](
+            const PersistenceWriteResult& r) {
+            ArchivedRecord* row = find_archived(seq);
+            if (row != nullptr) row->transition_in_flight = false;
+            if (!r.committed()) {
+                handle_write_failure(
+                    r, "record_chain_evidence archived seq=" + std::to_string(seq),
+                    current_owner_now_ms());
+                return;
+            }
+            commit();
+        };
+    archived.transition_in_flight = true;
+    if (!persist(std::move(cmd), now_ms)) {
+        archived.transition_in_flight = false;
     }
 }
 

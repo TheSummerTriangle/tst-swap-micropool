@@ -182,7 +182,9 @@ def _wide(low, high):
 
 
 def get_info_result(height, top_hash, difficulty_low=2, difficulty_high=0,
-                    offline=False, target_height=None, nettype="mainnet"):
+                    offline=False, target_height=None, nettype="mainnet",
+                    outgoing_connections_count=4,
+                    incoming_connections_count=0):
     if target_height is None:
         target_height = height
     wide = _wide(difficulty_low, difficulty_high)
@@ -200,8 +202,8 @@ def get_info_result(height, top_hash, difficulty_low=2, difficulty_high=0,
         "tx_count": 0,
         "tx_pool_size": 0,
         "alt_blocks_count": 0,
-        "outgoing_connections_count": 4,
-        "incoming_connections_count": 0,
+        "outgoing_connections_count": outgoing_connections_count,
+        "incoming_connections_count": incoming_connections_count,
         "rpc_connections_count": 1,
         "white_peerlist_size": 0,
         "grey_peerlist_size": 0,
@@ -291,6 +293,8 @@ class MockSwapNode:
         self.bridge_template = dict(template)
         self.height = template["height"]
         self.target_height = template["height"]
+        self.outgoing_connections_count = 4
+        self.incoming_connections_count = 0
         self.top_hash = template["prev_hash"]
         self.offline = False
         self.nettype = "mainnet"  # MP-008A: tests may declare testnet/fakechain
@@ -399,6 +403,15 @@ class MockSwapNode:
             self.target_height = height if target_height is None else target_height
             self.offline = offline
             self._sync_anchor_locked()
+
+    def set_target_height_exact(self, target_height):
+        with self.lock:
+            self.target_height = int(target_height)
+
+    def set_connected_peers(self, outgoing, incoming=0):
+        with self.lock:
+            self.outgoing_connections_count = int(outgoing)
+            self.incoming_connections_count = int(incoming)
 
     def advance_synthetic(self, count, seed=1):
         added = []
@@ -646,9 +659,11 @@ class MockSwapNode:
             if self.mode == "unsync":
                 height = 10
                 target = 20
-            return get_info_result(height, self.top_hash, offline=self.offline,
-                                   target_height=target,
-                                   nettype=self.nettype), None
+            return get_info_result(
+                height, self.top_hash, offline=self.offline,
+                target_height=target, nettype=self.nettype,
+                outgoing_connections_count=self.outgoing_connections_count,
+                incoming_connections_count=self.incoming_connections_count), None
         if method == "getblocktemplate":
             if self.mode == "busy":
                 return block_template_result(self.bridge_template,

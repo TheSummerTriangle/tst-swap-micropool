@@ -5,15 +5,15 @@ TST Swap MicroPool is a folder you extract. There is no installer, no service an
 You choose where your configuration and database live.
 
 > [!NOTE]
-> **Revision 5 (`0.1.0-early-access-r5`)** is an unsigned preview, not production-ready; open gates are in [Release gates](RELEASE-GATES.md).
+> **Revision 6 (`0.1.0-early-access-r6`)** is an unsigned community beta (Linux; Windows pending), not production-ready; open gates are in [Release gates](RELEASE-GATES.md).
 > To build from source instead, see [Distribution](DISTRIBUTION.md).
 
 ## Download
 
-- **[Linux x86_64: tst-swap-micropool-linux-x86_64.tar.zst](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r5/tst-swap-micropool-linux-x86_64.tar.zst)**
-- **[Windows x64: tst-swap-micropool-win64.zip](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r5/tst-swap-micropool-win64.zip)**
+- **[Linux x86_64: tst-swap-micropool-linux-x86_64.tar.zst](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r6/tst-swap-micropool-linux-x86_64.tar.zst)**
+- **Windows x64:** Revision 6 is pending. The previous revision's Windows package is on the [releases page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases).
 
-`SHA256SUMS`, the provenance ZIP (build receipt, source manifest, verification reports) and the corresponding source are on the [release page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access-r5).
+`SHA256SUMS`, the provenance ZIP and the corresponding source are on the [release page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access-r6).
 Each package also contains its own `SHA256SUMS` and `manifest.json`.
 
 ## Requirements
@@ -30,7 +30,7 @@ Each package also contains its own `SHA256SUMS` and `manifest.json`.
 ## Verify the package
 
 Compare the SHA-256 of the downloaded archive with the release
-[`SHA256SUMS`](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r5/SHA256SUMS). If it differs,
+[`SHA256SUMS`](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r6/SHA256SUMS). If it differs,
 delete it and download it again.
 
 ```sh
@@ -74,7 +74,8 @@ On Windows, use the matching `.cmd` launcher (`tst-swap-micropool.cmd setup|laun
 
 Download and verify the new package, extract it to a new folder and run it.
 Your configuration and database are separate files you choose. Back up the database before an upgrade that changes its schema:
-the migration from schema v4 to v5 is one-way, so keep a verified backup for rollback.
+the migrations from schema v4 to v5 and v5 to v6 are one-way, and older binaries reject a newer schema as `unsupported_schema_version`.
+A rollback restore is not lossless: before restoring the backup, read the current epoch from the upgraded database and start the older program with `--nonce-epoch` set above it; the restored backup also lacks post-upgrade lifecycle and deduplication state, so the older program will not reconcile or deduplicate blocks found after the upgrade. Follow the [rollback procedure](MAINNET-DEPLOYMENT.md#roll-back), [crash recovery](CRASH-RECOVERY.md#database-restore-dangerous) and [nonce epoch](NONCE-EPOCHS.md) notes.
 
 ## Remove
 

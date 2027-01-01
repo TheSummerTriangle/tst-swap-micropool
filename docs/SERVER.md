@@ -151,11 +151,13 @@ dialect documented in [`PROTOCOL.md`](PROTOCOL.md).
 
 - Persistent **work subscription intent** is tracked separately from current
   job eligibility. An authenticated connection becomes subscribed when it
-  requests work via `getjobtemplate` (even if no job is currently available).
-  Subscription intent survives template unavailability, template expiry and
-  individual job expiry for the life of that connection/session; disconnect or
-  session close ends it. It is a boolean, so repeated requests create no
-  duplicate subscriptions.
+  requests work via `getjobtemplate` (even if no job is currently available,
+  and before a temporary mining-pause `-32508` reply is returned). Subscription
+  intent survives template unavailability, template expiry, individual job
+  expiry and reversible mining pauses for the life of that connection/session;
+  disconnect or session close ends it. It is a boolean, so repeated requests
+  create no duplicate subscriptions, and a worker connecting during a pause
+  receives fresh work when mining resumes.
 - On an admitted new template, the server issues fresh jobs for every connected,
   subscribed, non-closing/non-closed session (both `active` and temporarily
   `authenticated` workers) synchronously on the owner loop and pushes them using

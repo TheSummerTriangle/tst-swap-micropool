@@ -125,6 +125,12 @@ The renderer follows the published TST Miner Mocha 2.x conventions:
   `Time to find`). Status is green when synchronized, yellow for temporary
   degradation/unsynchronized/unknown lag, and red for failure or substantial
   synchronization lag; height follows the synchronization colors above.
+  MP-011B status labels distinguish an offline/disconnected/unavailable daemon,
+  `Missing peers` (online node with no outgoing or incoming connection,
+  independently of target height) and `Synchronizing` (positive target not yet
+  reached); legacy snapshots without the additive reason field retain the
+  previous label.
+  Detailed `N` shows `Peers` when connection counts or a reason are present.
   RPC latency is green when healthy (`<= 5 ms`), yellow when elevated
   (`> 5 ms` to `< 50 ms`) and red for severe delay (`>= 50 ms`). Difficulty and
   network rate are teal, estimated time to find is blue, and unavailable or
@@ -158,13 +164,20 @@ The renderer follows the published TST Miner Mocha 2.x conventions:
   on the next run. Compact display is the default; detailed display retains
   expanded per-block history rows and is available from `C` or `--detailed`.
 - Block history defaults to a simple single-row table (full block height,
-  status, live confirmations, time) with ten recent entries per page and one
-  concise navigation footer. Archived rows never present archived confirmation
-  counts as current live counts. Interactive `]` advances and `[` returns to
+  status, confirmations, time) with ten recent entries per page and one
+  concise navigation footer. Archived rows show their archived confirmation
+  progress with a muted `arch` marker (`a` at narrow widths) so it is never
+  presented as current live confirmation. Interactive `]` advances and `[` returns to
   the previous page for the last selected worker or block table. The workers
   table shows eight sessions per page. Detailed mode retains hashes, canonicality, full discovery
   timestamps, eligibility/attempts, candidate/admission counters and explicit
-  `live`/`archived` provenance. Overview and Blocks show a nonzero live
+  `live`/`archived` provenance. Overview and Blocks show the additive archived
+  lifecycle total as a concise numeric `Archived` field in compact mode and
+  retain the full nonzero state breakdown in detailed Blocks when the snapshot
+  carries `blocks.archived_*` counts; legacy snapshots without those fields keep
+  their existing layout. Fields are wrapped or clipped to their allocated
+  column using visible text width, ignoring ANSI escape sequences. Overview
+  and Blocks show a nonzero live
   retryable-reconciliation gauge as Mocha yellow `Reconciliation · N pending
   rechecks` and remove that line at zero; genuine operational failures remain
   red warnings. Overview, Summary and Blocks warn only on the live
@@ -192,7 +205,7 @@ The renderer follows the published TST Miner Mocha 2.x conventions:
 | `H` | Compact four-group overview: seven-row Pool and Performance columns over aligned Shares and Blocks, with mode and operational status in the header. Detailed mode adds server resources, template/telemetry detail, capacity, job counters and historical recovery information. |
 | `S` | Simple share totals, acceptance and stale percentages, plus a compact worker table (worker, connected duration, estimated effective rate, accepted/rejected/stale). Compact mode includes server p95 and last processing latency. Detailed mode adds duplicate/mismatch/predecessor accounting, latency samples and verification counters. Network RTT is never shown because it is not measured. |
 | `B` | Confirmed/matured/orphaned totals and a simple paginated history table (full height, status, live confirmations, time) with one navigation footer. Detailed mode adds hashes, candidate/submission counters and archival provenance. |
-| `N` | Balanced compact columns: Node (status, synchronized-height color, RPC latency with healthy/elevated/severe thresholds, significant work/error warnings) and Network (difficulty, network rate, estimated time to find). Missing values remain explicit muted `N/A`. Detailed mode adds template, tip, nettype, reconnects, internal counters, reconciliation diagnostics (pending rechecks, genuine reconciliation failures, cumulative reconcile errors, eligibility failures and reasons), pending/genuine eligibility counts and rewards/effort methodology (reward source, gross-vs-matured estimate basis, current/average effort, completed rounds, effort basis and round scope). |
+| `N` | Balanced compact columns: Node (status with unavailable/missing-peers/synchronizing distinction, synchronized-height color, RPC latency with healthy/elevated/severe thresholds, significant work/error warnings) and Network (difficulty, network rate, estimated time to find). Missing values remain explicit muted `N/A`. Detailed mode adds template, tip, nettype, reconnects, internal counters, reconciliation diagnostics (pending rechecks, genuine reconciliation failures, cumulative reconcile errors, eligibility failures and reasons), pending/genuine eligibility counts and rewards/effort methodology (reward source, gross-vs-matured estimate basis, current/average effort, completed rounds, effort basis and round scope). |
 | `P` | Concise persistence health, stored/archived candidates and database size; genuine errors such as failed commits, corruption, saturation or mining pause remain prominent. Detailed mode adds schema, WAL, commit latency, nonce, queue and recovery metadata. |
 | `A` | Toggle accepted-share event notifications (off by default) |
 | `J` | Toggle new-job event notifications (off by default) |
@@ -271,13 +284,18 @@ the server snapshot writer, monitor parser and tests:
   candidate snapshots (canonical hash, height, explicit state, confirmations,
   chain height, canonical/matured/eligibility flags, archived marker), additive
   optional `current_eligibility_failures` live gauge and its optional
-  `genuine_eligibility_failures` subset (both absent in older snapshots), and additive optional MP-UI-013 mining fields: `block_reward_atomic` (authoritative
+  `genuine_eligibility_failures` subset (both absent in older snapshots),
+  additive optional archived lifecycle counts (`archived_total`,
+  `archived_confirmed`, `archived_matured`, `archived_orphaned`,
+  `archived_rejected`, `archived_not_sent`, `archived_abandoned_stale`; absent
+  in older snapshots, explicit `0` preserved when present), and additive optional MP-UI-013 mining fields: `block_reward_atomic` (authoritative
   template `expected_reward` in 1e-12 XWP atomic units), `current_effort_ratio`
   and `average_effort_ratio` (1.0 = 100%; null when unknown/unavailable) and
   `completed_effort_rounds`. Missing values are `null`, never fabricated.
 - `daemon`: parsed existing bridge telemetry (state, connectivity,
-  synchronization, template freshness, tip authority, heights, nettype, errors,
-  RPC latency, reorgs) or `null` for fixture-only mock sources.
+  synchronization, additive MP-011B `sync_reason`/`outgoing_connections`/
+  `incoming_connections`, template freshness, tip authority, heights, nettype,
+  errors, RPC latency, reorgs) or `null` for fixture-only mock sources.
 - `persistence`: existing `PersistenceMetrics` health/storage fields.
 - `network`: template network difficulty (exact decimal), height, template id,
   top block hash, nettype and template age.

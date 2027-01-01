@@ -744,18 +744,49 @@ std::string build_submit_block_request(std::string_view id,
            ",\"method\":\"submitblock\",\"params\":[" + quote_json(block_hex) + "]}";
 }
 
-bool daemon_status_synchronized(const GetInfoResult& info,
-                                bool isolated_single_node) noexcept {
-    if (info.untrusted || info.height == 0) return false;
-    if (info.offline && !isolated_single_node) return false;
-    if (info.target_height != 0)
-        return info.height >= info.target_height;
-    if (isolated_single_node) return true;
+std::string_view describe(DaemonStatusCategory category) noexcept {
+    switch (category) {
+    case DaemonStatusCategory::synchronized: return "synchronized";
+    case DaemonStatusCategory::daemon_unavailable: return "daemon_unavailable";
+    case DaemonStatusCategory::missing_peers: return "missing_peers";
+    case DaemonStatusCategory::synchronizing: return "synchronizing";
+    case DaemonStatusCategory::unsynchronized: return "unsynchronized";
+    }
+    return "unsynchronized";
+}
+
+DaemonStatusCategory classify_daemon_status(
+    const GetInfoResult& info, bool isolated_single_node) noexcept {
+    if (info.untrusted || info.height == 0)
+        return DaemonStatusCategory::daemon_unavailable;
+    if (info.offline && !isolated_single_node)
+        return DaemonStatusCategory::daemon_unavailable;
+    if (info.target_height != 0) {
+        if (info.height < info.target_height)
+            return DaemonStatusCategory::synchronizing;
+        // Reaching a sync target is not peer evidence: normal connected-network
+        // mining still requires at least one peer.
+        if (isolated_single_node) return DaemonStatusCategory::synchronized;
+        if (info.outgoing_connections_count == 0 &&
+            info.incoming_connections_count == 0)
+            return DaemonStatusCategory::missing_peers;
+        return DaemonStatusCategory::synchronized;
+    }
+    if (isolated_single_node) return DaemonStatusCategory::synchronized;
     // target_height == 0 is legitimate on a synced daemon only when a peer
     // connection exists and the status describes a real chain tip.
-    if (info.top_block_hash == Hash32{}) return false;
-    return info.outgoing_connections_count != 0 ||
-           info.incoming_connections_count != 0;
+    if (info.top_block_hash == Hash32{})
+        return DaemonStatusCategory::unsynchronized;
+    if (info.outgoing_connections_count == 0 &&
+        info.incoming_connections_count == 0)
+        return DaemonStatusCategory::missing_peers;
+    return DaemonStatusCategory::synchronized;
+}
+
+bool daemon_status_synchronized(const GetInfoResult& info,
+                                bool isolated_single_node) noexcept {
+    return classify_daemon_status(info, isolated_single_node) ==
+           DaemonStatusCategory::synchronized;
 }
 
 RpcParseOutcome parse_get_info_response(std::string_view body,

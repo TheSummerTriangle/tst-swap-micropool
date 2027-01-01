@@ -52,10 +52,10 @@ Mainnet needs an explicit, nonzero listening `--port`. The default bind address 
 --bind 127.0.0.1 --port 14650
 ```
 
-For miners on a trusted private network, choose a literal private (RFC 1918) address (`10.0.0.0/8`, `172.16.0.0/12` or `192.168.0.0/16`) and opt in:
+For miners on a trusted private network, choose a literal private (RFC 1918) address (`<redacted-private-endpoint>/8`, `<redacted-private-endpoint>/12` or `<redacted-private-endpoint>/16`) and opt in:
 
 ```sh
---bind 192.168.1.20 --port 14650 --allow-private-lan
+--bind <redacted-private-endpoint> --port 14650 --allow-private-lan
 ```
 
 `--allow-private-lan` works only with `--mainnet`, and only for literal private addresses. Wildcard (`0.0.0.0`), public, IPv6 and hostname binds are refused.
@@ -146,15 +146,21 @@ Then point your miner at the pool's `host:port` ([Connect TST Swap Miner](NODE-S
 - **Back up** the pool database, with its `-wal` file, before the first mainnet start and before any upgrade. SQLite in WAL mode with `synchronous=FULL` protects against a crash of the pool process. Physical power loss and device failure are not qualified, so keep a consistent copy.
 - **Your node and wallet are separate.** The pool never changes the node's configuration or your wallet. Keep their backups under your own procedures, and never put keys or wallet files in a pool backup or a bug report.
 - **Older databases.** A database at schema v1, v2 or v3 (or v3 without the provenance marker) is refused until you migrate it with `--persistence-acknowledge-legacy-migration` and `--persistence-legacy-migration-nonce-floor`; see `PERSISTENCE.md` and `NONCE-EPOCHS.md` in the source tree.
-- **The v4 to v5 upgrade is one-way.** A v4 program rejects a v5 database (`unsupported_schema_version`), so your backup is the way back. Migration can take seconds to minutes with large tombstone bounds, so set a generous start timeout in your service manager. An interrupted migration is safe to retry from the backup.
+- **Schema upgrades are one-way.** A v4 program rejects a v5 database and a v5 program rejects a v6 database (`unsupported_schema_version`); the v5 to v6 upgrade adds `chain_evidence.replacement_hash` for verified canonical-replacement evidence. Older binaries cannot read v6 evidence rows; do not edit schema metadata or columns. Migration can take seconds to minutes with large tombstone bounds, so set a generous start timeout in your service manager. If migration is interrupted before commit, the database stays at the previous schema and can be reopened by the older binary or retried by the new one. Once the upgraded database has been used, returning to an older binary requires restoring the pre-upgrade backup. That restore is **not** a lossless rollback: it resets nonce state and discards post-upgrade lifecycle and deduplication state, so follow [Roll back](#roll-back) below.
 - **Coming from the original MicroPool?** It has no TST MicroPool data to import. The switch is a configuration and miner-endpoint change, and the new pool starts its own database with a fresh nonce epoch. Never delete tombstones or reset nonce state to force reuse.
 
 ## Roll back
 
-1. Stop the pool gracefully with `Ctrl+C`, `SIGINT` or `SIGTERM`, and wait for the final stopped snapshot. Keep the database, WAL and logs: they are the evidence if a block was submitted.
+1. Stop the pool gracefully with `Ctrl+C`, `SIGINT` or `SIGTERM`, and wait for the final stopped snapshot. Keep the database, WAL and logs: they are the evidence if a block was submitted. Before replacing anything, preserve a separate copy of the upgraded database and its WAL as well; blocks accepted after the pre-upgrade backup exist only there.
 2. Point your miners back to the previous pool and restart it if you had stopped it. Its configuration and data were never modified.
 3. Your node and wallet need no rollback. Blocks the network already accepted stay on the chain; rolling back does not undo them and must not reuse old nonce state.
-4. If you migrated a database in place, restore the verified pre-migration backup, including the WAL checkpoint, before you start the older program, and check that it opens cleanly.
+4. If you migrated a database in place, restoring the pre-migration backup is not unconditionally safe. With all pool processes stopped, read the highest reserved epoch from the upgraded database before replacing it:
+   ```sh
+   sqlite3 /path/to/micropool.db "SELECT epoch FROM nonce_epoch WHERE key='current';"
+   ```
+   Then restore the verified pre-migration backup, including the WAL checkpoint (replace the database file and its `-wal`/`-shm` files), and start the older program with `--nonce-epoch N`, where `N` is strictly greater than the epoch you just read (for example, read `4`, start with `--nonce-epoch 5`). The restored backup holds the old epoch, so without that floor the older program would reissue nonce epochs and sequences already used by the new version. If the restored database predates schema v4 or lacks nonce provenance, also pass `--persistence-acknowledge-legacy-migration` and set `--persistence-legacy-migration-nonce-floor E` above every epoch ever used, including post-upgrade epochs; see [Nonce epochs](NONCE-EPOCHS.md) and [Crash recovery](CRASH-RECOVERY.md).
+
+   The restored backup contains none of the post-upgrade lifecycle or deduplication state: blocks found, submitted, confirmed or orphaned after the backup, their chain evidence and tombstones, and duplicate identities recorded after the upgrade are absent. The older program will not reconcile, mature, archive or deduplicate those post-upgrade blocks. Keep the upgraded database and logs for that evidence, and check that the older program opens the restored database cleanly.
 5. Note the time, configuration path, version and reason. Leave credentials and wallet secrets out of your notes.
 
 ## Limits

@@ -227,6 +227,12 @@ struct DaemonBridgeTelemetry {
     std::string expected_nettype;
     std::string observed_nettype;
     bool daemon_offline = false;
+    // Presentation/status classification derived from the last status and
+    // current bridge state: synchronized, synchronizing, missing_peers,
+    // daemon_unavailable, daemon_offline, degraded, disabled, stopping, etc.
+    std::string sync_reason;
+    std::uint64_t outgoing_connections = 0;
+    std::uint64_t incoming_connections = 0;
     std::string last_error;
 
     std::uint64_t rpc_latency_samples = 0;

@@ -371,7 +371,9 @@ struct BlockLifecycleLimits {
     // authoritative chain are archived as abandoned_stale.
     std::uint64_t stale_candidate_depth = 16;
     // Archived summaries kept in memory for low-frequency re-reconciliation
-    // (maturity is not finality). Durable history is unaffected.
+    // (maturity is not finality). Durable history is unaffected. Protected
+    // canonical confirmed-immature summaries are always retained, raising the
+    // effective summary bound to at least their count.
     std::size_t max_archived_summaries = 64;
     std::uint64_t archived_reconcile_interval_ms = 5000;
     std::uint64_t archived_reconcile_window_blocks = 720;
@@ -455,6 +457,10 @@ struct BlockLifecycleCurrentMetrics {
     // Subset of the aggregate that is a genuine failure: contradictory chain
     // evidence or an internal reconcile-enqueue failure.
     std::uint64_t genuine_reconciliation_failures = 0;
+    // MP-011A-R4D: unresolved hash absence and pending verified
+    // canonical-replacement observations (hot and archived records).
+    std::uint64_t unresolved_absence_reconciliation = 0;
+    std::uint64_t pending_canonical_replacement = 0;
     // Live gauge: candidates currently blocked on an eligibility failure.
     std::uint64_t current_eligibility_failures = 0;
     // Subset of the gauge that is not a normal chain/authority deferral
@@ -475,6 +481,16 @@ struct BlockLifecycleCurrentMetrics {
     std::uint64_t deferred_persistence_writes = 0;
     std::uint64_t persistence_backpressure = 0;
     std::uint64_t abandoned_after_intention = 0;
+    // MP-011A-R2: archived lifecycle counts across all retained archived rows.
+    // Archived confirmed-immature rows are protected and never in the hot
+    // current.confirmed gauge.
+    std::uint64_t archived_total = 0;
+    std::uint64_t archived_confirmed = 0;
+    std::uint64_t archived_matured = 0;
+    std::uint64_t archived_orphaned = 0;
+    std::uint64_t archived_rejected = 0;
+    std::uint64_t archived_not_sent = 0;
+    std::uint64_t archived_abandoned_stale = 0;
 };
 
 // Authoritative operator-facing model. Cumulative counters are event counters;
@@ -721,6 +737,9 @@ private:
         bool observation_canonical = false;
         bool observation_orphan = false;
         bool observation_absent = false;
+        bool replacement_probe = false;
+        bool observation_replacement = false;
+        Hash32 replacement_hash{};
     };
     struct EligibilityContext {
         bool tip_known = false;
@@ -769,10 +788,18 @@ private:
         bool abandoned_after_intention = false;
         std::uint64_t durable_evidence_count = 0;
         bool evidence_bound_reached = false;
+        // MP-011A-R4D: in-memory verified canonical-replacement hysteresis.
+        // Restart resets the streak by construction (never persisted).
+        std::uint32_t replacement_streak = 0;
+        Hash32 replacement_hash{};
+        bool replacement_transition_in_flight = false;
     };
     struct ArchivedRecord {
         ArchivedCandidateSnapshot snapshot;
         std::uint64_t next_reconcile_ms = 0;
+        bool transition_in_flight = false;
+        std::uint32_t replacement_streak = 0;
+        Hash32 replacement_hash{};
     };
 
     ManagedCandidate* find_by_key(std::uint64_t key);
@@ -816,7 +843,7 @@ private:
     void latch_storage_saturation(const std::string& reason, std::uint64_t now_ms);
     // Durable write plumbing.
     bool persistence_configured() const noexcept { return persistence_.configured(); }
-    void persist(PersistenceCommand&& command, std::uint64_t now_ms);
+    bool persist(PersistenceCommand&& command, std::uint64_t now_ms);
     bool persist_now(PersistenceCommand&& command);
     void drain_deferred(std::uint64_t now_ms);
     std::size_t free_critical_slots() const;
@@ -837,14 +864,34 @@ private:
     void complete_archive(std::uint64_t key, const std::string& reason,
                           std::uint64_t now_ms,
                           const std::vector<std::uint64_t>& pruned_sequences = {});
+    void trim_archived_summaries();
     void forget_archived(std::uint64_t sequence);
+    void note_archive_capacity_refusal(std::uint64_t now_ms);
+    void reset_archive_capacity_backoff();
     void remember_archived_identity(const Hash32& hash);
     ArchivedRecord* find_archived(std::uint64_t sequence);
     void apply_archived_observation(ArchivedRecord& archived, std::uint64_t now_ms,
                                     std::uint64_t chain_height, const Hash32& top_hash,
                                     bool canonical, bool orphan_status,
                                     std::uint64_t depth,
-                                    ReconciliationObservation observation);
+                                    ReconciliationObservation observation,
+                                    const Hash32& replacement_hash = {});
+    void reset_replacement_pending(ManagedCandidate* record, ArchivedRecord* archived);
+    void reset_all_replacement_pending();
+    void handle_canonical_replacement(ManagedCandidate* record, ArchivedRecord* archived,
+                                      std::uint64_t now_ms, std::uint64_t chain_height,
+                                      const Hash32& top_hash,
+                                      const Hash32& candidate_hash,
+                                      std::uint64_t candidate_height,
+                                      const Hash32& replacement_hash,
+                                      std::uint64_t replacement_depth);
+    void commit_hot_canonical_replacement(ManagedCandidate& record, BlockState before,
+                                          std::uint64_t now_ms, std::uint64_t chain_height,
+                                          const Hash32& top_hash,
+                                          const Hash32& candidate_hash,
+                                          std::uint64_t candidate_height,
+                                          const Hash32& replacement_hash,
+                                          std::uint64_t replacement_depth);
     bool current_eligibility_ok(const ManagedCandidate& record,
                                 std::uint64_t now_ms,
                                 std::string& reason) const;
@@ -895,8 +942,14 @@ private:
     std::vector<ArchivedRecord> archived_;
     std::deque<Hash32> archived_identity_order_;
     std::map<Hash32, std::uint64_t> archived_identities_;
+    // Lightweight lifecycle state for every retained archived row (including
+    // rows outside the reconciliation-summary budget), keyed by admission
+    // sequence. Pruned sequences are removed via forget_archived().
+    std::map<std::uint64_t, BlockState> archived_states_;
     bool restored_ = false;
     std::uint64_t retention_retry_after_ms_ = 0;
+    bool archive_backoff_active_ = false;
+    std::uint64_t archive_backoff_delay_ms_ = 0;
     bool saturation_latch_pending_ = false;
     std::string saturation_latch_reason_;
     bool saturation_latch_in_flight_ = false;

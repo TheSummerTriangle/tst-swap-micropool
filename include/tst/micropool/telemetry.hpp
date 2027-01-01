@@ -179,6 +179,10 @@ struct BlockTelemetry {
     // chain evidence or internal enqueue failure). Absent in older snapshots,
     // in which case every unresolved record is presented as a pending recheck.
     std::optional<std::uint64_t> genuine_reconciliation_failures;
+    // Additive MP-011A-R4D gauges: unresolved hash absence and pending
+    // verified canonical-replacement observations. Absent in older snapshots.
+    std::optional<std::uint64_t> unresolved_absence_reconciliation;
+    std::optional<std::uint64_t> pending_canonical_replacement;
     // Authoritative expected block reward in atomic XWP units (1e12/XWP)
     // from the current template path; absent when unavailable.
     std::optional<std::uint64_t> block_reward_atomic;
@@ -196,6 +200,15 @@ struct BlockTelemetry {
     std::uint64_t current_matured = 0;
     std::uint64_t current_orphaned = 0;
     std::uint64_t current_rejected = 0;
+    // Additive archived lifecycle counts across retained archived rows.
+    // Absent in older snapshots; explicit zero is preserved when present.
+    std::optional<std::uint64_t> archived_total;
+    std::optional<std::uint64_t> archived_confirmed;
+    std::optional<std::uint64_t> archived_matured;
+    std::optional<std::uint64_t> archived_orphaned;
+    std::optional<std::uint64_t> archived_rejected;
+    std::optional<std::uint64_t> archived_not_sent;
+    std::optional<std::uint64_t> archived_abandoned_stale;
     std::vector<BlockTelemetryRecord> candidates;
 };
 
@@ -227,6 +240,11 @@ struct DaemonTelemetry {
     std::uint64_t reorganizations = 0;
     std::uint64_t nettype_mismatches = 0;
     std::uint64_t rpc_latency_last_ns = 0;
+    // Additive MP-011B status detail: distinguishes unavailable daemon,
+    // missing peers and active synchronization. Empty in older snapshots.
+    std::string sync_reason;
+    std::uint64_t outgoing_connections = 0;
+    std::uint64_t incoming_connections = 0;
 };
 
 struct PersistenceTelemetry {

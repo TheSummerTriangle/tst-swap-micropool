@@ -15,7 +15,7 @@ Configuration problems print one message and exit with code `2` before any miner
 | `mainnet bind address must be literal IPv4 loopback …` | Use `127.0.0.1`, or a literal private address (`10.x`, `172.16–31.x`, `192.168.x`) together with `--allow-private-lan`. `0.0.0.0`, public addresses, IPv6 and hostnames are refused. |
 | Unknown flag or invalid number | Check the spelling against [Server configuration](SERVER-CONFIGURATION.md). Nothing starts when a flag is unknown. |
 | Mock mode cannot find its sample data | Keep the `fixtures/` folder next to the program files, or pass `--fixture-dir`. |
-| The database is refused at start | It uses an older schema (v1 to v3) or a newer one than this program reads. Follow the migration notes in [Mainnet deployment](MAINNET-DEPLOYMENT.md#back-up-and-upgrade) or restore your backup. Never delete database files to get past it. |
+| The database is refused at start | It uses an older schema (v1 to v3) or a newer one than this program reads. Follow the migration notes in [Mainnet deployment](MAINNET-DEPLOYMENT.md#back-up-and-upgrade), or for a downgrade use the [rollback procedure](MAINNET-DEPLOYMENT.md#roll-back) including the nonce epoch floor; a backup restore loses post-upgrade lifecycle and deduplication state. Never delete database files to get past it. |
 | The port is already in use | Another program, such as the original MicroPool (default `14650`), holds it. Choose another port or stop the other program. |
 
 ## Node and synchronization

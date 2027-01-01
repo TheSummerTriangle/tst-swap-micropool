@@ -123,8 +123,8 @@ int main(int argc, char** argv) {
         }
         check(sql_scalar(path, "SELECT epoch FROM nonce_epoch WHERE key='current';") == "0",
               "initial nonce epoch committed in same initialization");
-        check(sql_scalar(path, "SELECT value FROM metadata WHERE key='schema_version';") == "5",
-              "schema version 5 committed");
+        check(sql_scalar(path, "SELECT value FROM metadata WHERE key='schema_version';") == "6",
+              "schema version 6 committed");
         check(sql_scalar(path, "SELECT value FROM metadata WHERE key='database_provenance';") ==
                   "native-r4",
               "fresh database carries native R4 nonce provenance");
@@ -162,6 +162,9 @@ int main(int argc, char** argv) {
                        "('database_provenance','database_nonce_floor');", error),
               "legacy v3: remove provenance marker");
         check(sql_exec(legacy_path,
+                       "ALTER TABLE chain_evidence DROP COLUMN replacement_hash;", error),
+              "legacy v3: remove v6 replacement column");
+        check(sql_exec(legacy_path,
                        "UPDATE metadata SET value='3' WHERE key='schema_version';", error),
               "legacy v3: downgrade schema marker");
         expect_failure(legacy_path, PersistenceOpenMode::open_existing,
@@ -181,8 +184,8 @@ int main(int argc, char** argv) {
             p.shutdown();
         }
         check(sql_scalar(legacy_path,
-                  "SELECT value FROM metadata WHERE key='schema_version';") == "5",
-              "legacy v3 migrated to schema 5");
+                  "SELECT value FROM metadata WHERE key='schema_version';") == "6",
+              "legacy v3 migrated to schema 6");
         check(sql_scalar(legacy_path,
                   "SELECT value FROM metadata WHERE key='database_provenance';") ==
                   "legacy-v3-acknowledged",

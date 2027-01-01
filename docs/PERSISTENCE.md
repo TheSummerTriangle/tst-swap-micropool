@@ -149,7 +149,7 @@ Explicit handling of:
 ## Schema Versioning
 
 - Explicit `schema_version` in `metadata` table
-- Current version: **5** (v5 unique tombstone sequence index; v4 provenance/tombstones/retired capacity; v3 evidence order; v2 normalized templates, canonical intention uniqueness, safety state)
+- Current version: **6** (v6 chain_evidence.replacement_hash; v5 unique tombstone sequence index; v4 provenance/tombstones/retired capacity; v3 evidence order; v2 normalized templates, canonical intention uniqueness, safety state)
 - Deterministic initial schema creation
 - Transactional schema changes where supported
 - Explicit rejection of unsupported newer versions
@@ -426,9 +426,31 @@ PR #13). Full disposition: `receipts/mp-006-r3/AUDIT-FINDINGS-DISPOSITION.md`.
   resolved terminal candidates immediately through the same durable archive
   transaction when the hot ledger reaches its soft limit instead of waiting for
   `archive_hold_ms`; the configured hold remains in force below the soft limit.
-  Pending asynchronous archival does not count as reclaimed capacity: the hot
-  soft-limit pause remains in force to preserve admission reserve until the
-  durable archive commit completes. `receipts/mp-006-r3/RETENTION-ARCHITECTURE.md`.
+  MP-011A-R2: canonical confirmed-immature candidates are likewise archived
+  transactionally as `confirmed_immature` under hot pressure or after the hold.
+  Archived confirmed-immature rows are protected: they are excluded from
+  archive pruning until maturity or reorganization makes them terminal, are
+  always retained as reconciliation summaries in addition to the configured
+  unprotected summary budget (exempt from the archived depth window), and fail
+  closed with an explicit diagnostic if protected capacity is exhausted.
+  MP-011A-R4A: archived capacity refusals use bounded exponential backoff and
+  reset when archived contents change, so chain advancement that matures
+  protected rows clears saturation without raising the archive bound.
+  `current_states.archived_*` telemetry counts retained archived lifecycle
+  states; archived confirmed rows are not included in hot
+  `current_states.confirmed`. Pending asynchronous archival does not count as
+  reclaimed capacity: the hot soft-limit pause remains in force to preserve
+  admission reserve until the durable archive commit completes.
+  MP-011A-R4B: archived evidence transitions update in-memory lifecycle state
+  only after the durable evidence write commits; rejection leaves the previous
+  state intact for retry and restart recovery. Archived observation progress
+  refreshes without a lifecycle transition. Volatile (persistence-disabled)
+  runs derive archived lifecycle counts from the bounded summary set rather
+  than retaining an unbounded per-sequence state map. Only archive-capacity
+  refusals latch the durable saturation alarm; evidence-bound refusals are
+  counted and logged without latching. Durable pruning removes pruned
+  summaries before summary-budget trimming.
+  `receipts/mp-006-r3/RETENTION-ARCHITECTURE.md`.
 - **Hooks (R3-F).** Crash boundaries, fault injection, the partial-write seam
   and `CandidateForge` exist only in `tst_micropool_instrumented` /
   `mp-micropool-server-instrumented` (`MP_TEST_HOOKS`).
@@ -465,7 +487,10 @@ rollback/clone limits are in `NONCE-EPOCHS.md`.
 - **Separate active/retired capacity (N-02, corrected in R4.1).** Active
   candidate, intention, attempt and evidence bounds count only unarchived
   rows. Archived rows are bounded by `max_archived_candidates` and pruned
-  oldest-first inside the archive transaction; `candidate_tombstones`
+  oldest-first inside the archive transaction, except protected archived
+  canonical confirmed-immature rows, which are never pruned; when only
+  protected rows remain at the bound, archival fails closed with an explicit
+  diagnostic. `candidate_tombstones`
   preserves canonical duplicate protection. Archived evidence has its own
   total bound (`max_archived_candidates × max_chain_evidence_per_candidate`)
   and never consumes or is refused by active evidence capacity. The newly
@@ -499,3 +524,21 @@ durable reservation. A malformed or contradictory tombstone returns
 `nonce_namespace_inconsistent`. Failure rolls back recovery before nonce
 reservation, and the server creates its listener only after recovery and
 controller restoration succeed.
+
+## MP-011A-R4D schema v6 compatibility and downgrade
+
+Schema v6 adds the additive `chain_evidence.replacement_hash` column for
+explicit verified canonical-replacement evidence (observation value 7,
+`canonical_replaced`). The v5 -> v6 migration is transactional and additive;
+legacy evidence receives the all-zero replacement identity. Older binaries
+built against schema v5 cannot safely read new evidence rows and refuse the
+database as a whole with `unsupported_schema_version` before reading or writing
+any record. Downgrade therefore requires restoring a verified pre-upgrade
+backup (including the WAL checkpoint); do not edit `schema_version`, drop
+`replacement_hash`, or copy v6 evidence rows into a v5 database. Restoring is
+not lossless: before replacing the upgraded database, read its current
+`nonce_epoch` value and start the older binary with `--nonce-epoch` at least
+that epoch + 1. The restored backup also contains no lifecycle, chain-evidence
+or deduplication (tombstone) state recorded after the backup, so the older
+binary will not reconcile or deduplicate post-upgrade blocks. See
+`docs/MAINNET-DEPLOYMENT.md#roll-back` and `docs/NONCE-EPOCHS.md`.

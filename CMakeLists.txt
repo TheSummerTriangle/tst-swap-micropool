@@ -189,6 +189,51 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/swap-mainnet-16276123.block")
     set_tests_properties(mp-block-submission PROPERTIES TIMEOUT 60)
 
+    # MP-011A-R1: deterministic hot-ledger starvation qualification.
+    add_executable(mp-mp011a-r1-tests tests/qualification/mp011a_r1_tests.cpp)
+    target_include_directories(mp-mp011a-r1-tests PRIVATE tests)
+    target_link_libraries(mp-mp011a-r1-tests PRIVATE ${MP_TEST_LIB} tst_micropool_yyjson)
+    mp_enable_warnings(mp-mp011a-r1-tests)
+    add_test(NAME mp-mp011a-r1 COMMAND mp-mp011a-r1-tests
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+    set_tests_properties(mp-mp011a-r1 PROPERTIES TIMEOUT 60)
+
+    # MP-011A-R2: guarded confirmed-immature archival implementation qualification.
+    add_executable(mp-mp011a-r2-tests tests/qualification/mp011a_r2_tests.cpp)
+    target_include_directories(mp-mp011a-r2-tests PRIVATE tests)
+    target_link_libraries(mp-mp011a-r2-tests PRIVATE ${MP_TEST_LIB} tst_micropool_yyjson)
+    mp_enable_warnings(mp-mp011a-r2-tests)
+    add_test(NAME mp-mp011a-r2 COMMAND mp-mp011a-r2-tests
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+    set_tests_properties(mp-mp011a-r2 PROPERTIES TIMEOUT 60)
+
+    # MP-011A-R4A: reconciliation fairness, summary budget and archive recovery.
+    add_executable(mp-mp011a-r4-tests tests/qualification/mp011a_r4_tests.cpp)
+    target_include_directories(mp-mp011a-r4-tests PRIVATE tests)
+    target_link_libraries(mp-mp011a-r4-tests PRIVATE ${MP_TEST_LIB} tst_micropool_yyjson)
+    mp_enable_warnings(mp-mp011a-r4-tests)
+    add_test(NAME mp-mp011a-r4 COMMAND mp-mp011a-r4-tests
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+    set_tests_properties(mp-mp011a-r4 PROPERTIES TIMEOUT 120)
+
+    # MP-011A-R4B: lifecycle observability, confirmation progress and state consistency.
+    add_executable(mp-mp011a-r4b-tests tests/qualification/mp011a_r4b_tests.cpp)
+    target_include_directories(mp-mp011a-r4b-tests PRIVATE tests)
+    target_link_libraries(mp-mp011a-r4b-tests PRIVATE ${MP_TEST_LIB} tst_micropool_yyjson)
+    mp_enable_warnings(mp-mp011a-r4b-tests)
+    add_test(NAME mp-mp011a-r4b COMMAND mp-mp011a-r4b-tests
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+    set_tests_properties(mp-mp011a-r4b PROPERTIES TIMEOUT 120)
+
+    # MP-011A-R4D: verified canonical-replacement recovery policy.
+    add_executable(mp-mp011a-r4d-tests tests/qualification/mp011a_r4d_tests.cpp)
+    target_include_directories(mp-mp011a-r4d-tests PRIVATE tests)
+    target_link_libraries(mp-mp011a-r4d-tests PRIVATE ${MP_TEST_LIB} tst_micropool_yyjson tst_micropool_sqlite)
+    mp_enable_warnings(mp-mp011a-r4d-tests)
+    add_test(NAME mp-mp011a-r4d COMMAND mp-mp011a-r4d-tests
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+    set_tests_properties(mp-mp011a-r4d PROPERTIES TIMEOUT 180)
+
     add_executable(mp-foundation-pipeline-tests tests/integration/foundation_pipeline_tests.cpp)
     target_include_directories(mp-foundation-pipeline-tests PRIVATE tests)
     target_link_libraries(mp-foundation-pipeline-tests PRIVATE ${MP_TEST_LIB})
@@ -559,6 +604,26 @@ if(BUILD_TESTING)
                 $<TARGET_FILE:mp-micropool-server>
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
         set_tests_properties(mp-mainnet-cli PROPERTIES TIMEOUT 60)
+
+        add_test(NAME mp-network-lifecycle-cli
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_network_lifecycle_cli.py
+                $<TARGET_FILE:mp-micropool-server>
+                $<TARGET_FILE:mp-micropool-console>
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+        set_tests_properties(mp-network-lifecycle-cli PROPERTIES TIMEOUT 90)
+
+        # Optional cross-repository qualification with an actual miner session
+        # binary; skipped unless explicitly supplied at configure time.
+        if(TST_MINER_SESSION_BIN)
+            add_test(NAME mp-miner-recovery-integration
+                COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_miner_recovery_integration.py
+                    $<TARGET_FILE:mp-micropool-server>
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+                    "${TST_MINER_SESSION_BIN}")
+            set_tests_properties(mp-miner-recovery-integration PROPERTIES TIMEOUT 90)
+        endif()
     endif()
 
     add_executable(mp-mp006-r1-tests tests/unit/mp006_r1_tests.cpp)
@@ -665,6 +730,15 @@ if(BUILD_TESTING)
                 $<TARGET_FILE:mp-micropool-server>
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
         set_tests_properties(mp-block-submission-cli PROPERTIES TIMEOUT 90)
+
+        # MP-011A-R8: real-server verified canonical replacement regression.
+        add_test(NAME mp-mp011a-r8-replacement-e2e
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/mp011a_r8_replacement_e2e.py
+                $<TARGET_FILE:mp-micropool-server>
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests"
+                20)
+        set_tests_properties(mp-mp011a-r8-replacement-e2e PROPERTIES TIMEOUT 60)
 
         add_test(NAME mp-mp006-r1-crash
             COMMAND ${Python3_EXECUTABLE}

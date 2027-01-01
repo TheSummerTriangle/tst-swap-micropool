@@ -7,9 +7,11 @@ This document describes the complete SQLite schema used by TST MicroPool for dur
 
 ## Version
 
-**Current schema version: 5** (MP-007B P1-D)
+**Current schema version: 6** (MP-011A-R4D)
 
-Stored in `metadata` table with key `schema_version`. Schema v5 adds a
+Stored in `metadata` table with key `schema_version`. Schema v6 adds the
+additive `chain_evidence.replacement_hash` column for verified
+canonical-replacement evidence. Schema v5 adds a
 unique index on `candidate_tombstones(admission_sequence)`. Schema v4 adds
 the database provenance marker, canonical-identity tombstones and separate
 active/retired capacity. Pre-v4 databases are migrated only with explicit
@@ -30,10 +32,10 @@ CREATE TABLE metadata (
 ```
 
 Keys:
-- `schema_version` - Integer schema version (current: 5 as of MP-007B P1-D)
+- `schema_version` - Integer schema version (current: 6 as of MP-011A-R4D)
 - `database_provenance` - `native-r4` for a database created by R4 or later,
   or `legacy-vN-acknowledged` for a v1/v2/v3 database migrated with explicit
-  operator acknowledgement. The v4 -> v5 upgrade preserves it unchanged
+  operator acknowledgement. The v4 -> v5 and v5 -> v6 upgrades preserve it unchanged
 - `database_nonce_floor` - The nonce floor recorded at creation/migration;
   recovery reserves `max(floor, persisted + 1)`
 
@@ -180,6 +182,7 @@ CREATE TABLE chain_evidence (
     state_after INTEGER NOT NULL,
     event TEXT NOT NULL,
     observation INTEGER NOT NULL,
+    replacement_hash BLOB(32) NOT NULL,
     FOREIGN KEY(candidate_admission_sequence) REFERENCES candidates(admission_sequence)
 );
 ```
@@ -196,6 +199,9 @@ CREATE TABLE chain_evidence (
 - 4 = inconclusive_contradictory
 - 5 = stale_chain_changed
 - 6 = inconclusive_timeout
+- 7 = canonical_replaced (explicit verified canonical-replacement evidence;
+  noncanonical `block_reorganized_out` row with a distinct nonzero
+  `replacement_hash` and depth matching the fenced replacement header)
 
 ### nonce_epoch
 
@@ -260,6 +266,25 @@ any retained candidate. Tombstone epochs contribute to nonce rollback
 detection, even after pruning. Schema v5 adds the unique sequence index, so the
 sequence lookup and `MAX(admission_sequence)` use covering-index searches.
 
+## Schema v6 (MP-011A-R4D)
+
+Additive over v5: `ALTER TABLE chain_evidence ADD COLUMN replacement_hash
+BLOB(32) NOT NULL DEFAULT X'00...00'` with the all-zero default for legacy
+evidence rows. The v5 -> v6 migration runs inside the recovery
+`BEGIN IMMEDIATE` transaction and is one-way. A pre-R4D (schema v5) binary
+rejects a v6 database with `unsupported_schema_version` before reading or
+writing any row, so downgrade requires restoring a verified pre-upgrade
+backup. That restore resets nonce state and discards post-upgrade lifecycle and
+deduplication state: read the upgraded database's current `nonce_epoch` and
+start the older binary with `--nonce-epoch` above it, and preserve the upgraded
+database/logs because post-backup blocks will not be reconciled. Old schema v5
+evidence rows remain valid with the zero replacement
+identity; new `canonical_replaced` evidence requires a distinct nonzero
+replacement hash, `orphan_status=false`, `canonical=false` and a depth
+relation matching `chain_height = depth + candidate_height + 1`. Invalid or
+inconsistent replacement evidence fails closed at the write boundary and on
+recovery validation.
+
 ## Schema v5 (MP-007B P1-D)
 
 Additive over v4: `CREATE UNIQUE INDEX idx_candidate_tombstones_sequence ON
@@ -287,7 +312,9 @@ Schema v4 separates current work from historical records:
   consumes active evidence capacity;
 - archived candidates are bounded by
   `--persistence-max-archived-candidates` and pruned oldest-first inside the
-  archive transaction;
+  archive transaction, excluding protected archived `confirmed` (immature
+  canonical) rows; if only protected rows remain at the bound, archival fails
+  closed with an explicit diagnostic instead of pruning them;
 - archived candidate rows retain identity, intention, attempt and evidence
   history until pruned; pruned children are deleted with the row, while the
   tombstone keeps canonical duplicate protection.
@@ -367,7 +394,7 @@ After crash recovery:
 - Every `submission_attempts` row references existing candidate
 - Every `chain_evidence` row references existing candidate
 - `nonce_epoch` contains exactly one row with key `'current'`
-- `metadata` contains `schema_version = 2`
+- `metadata` contains the current supported schema version (`6`)
 - Every `templates` row is independently validated; every candidate references a validated template digest
 - Every `submission_intentions` row has unique canonical block identity; every attempt matches one intention/candidate; evidence transitions are continuous/coherent
 - `safety_state` contains the durable storage-saturation latch row id=1
@@ -427,6 +454,8 @@ contradictory record fails recovery closed with diagnostics.
   snapshots cannot be reconstructed
 - v4 -> v5 migration is explicit, transactional and additive; duplicate or
   corrupt tombstones fail closed before reservation and roll back completely
+- v5 -> v6 migration is additive (`chain_evidence.replacement_hash`) and
+  one-way; older binaries refuse v6 with `unsupported_schema_version`
 - No destructive automatic migration; no silent record loss
 
 ## Performance Notes
@@ -445,7 +474,7 @@ any failure.
 
 | Table | Added columns / objects | Meaning |
 |---|---|---|
-| `candidates` | `admitted_lifetime`, `admitted_wall_ms`, `archived` (0/1), `archive_reason`, `archived_lifetime`; indexes `idx_candidates_archived`, `idx_candidates_template` | Clock domain of admission; archival state. Controller reasons: `matured`, `orphaned`, `rejected`, `not_sent` (attempted candidates, after `--archive-hold-ms`) and `abandoned_stale` (never-intended candidates beyond `--stale-candidate-depth`). The archive transaction refuses unresolved states and compacts `pre_pow`/`serialized_block`/`hashing_blob` plus templates no unarchived candidate references; the controller never archives `confirmed` |
+| `candidates` | `admitted_lifetime`, `admitted_wall_ms`, `archived` (0/1), `archive_reason`, `archived_lifetime`; indexes `idx_candidates_archived`, `idx_candidates_template` | Clock domain of admission; archival state. Controller reasons: `matured`, `orphaned`, `rejected`, `not_sent` (attempted candidates, after `--archive-hold-ms`), `confirmed_immature` (canonical confirmed-immature candidates under hot pressure or after the hold) and `abandoned_stale` (never-intended candidates beyond `--stale-candidate-depth`). The archive transaction refuses unresolved states (`accepted`, `unknown_outcome`, `submission_attempted`, pre-admission) and compacts `pre_pow`/`serialized_block`/`hashing_blob` plus templates no unarchived candidate references. Archived `confirmed` (immature canonical) rows are protected from pruning until they transition to `matured` or `orphaned`; protected capacity exhaustion fails closed. No schema change is required (additive data in the existing `archive_reason` column) |
 | `submission_intentions` | `lifetime`, `created_wall_ms` | Clock domain of the intention |
 | `submission_attempts` | `lifetime`, `finished_wall_ms` | Clock domain of the attempt |
 | `chain_evidence` | `evidence_index`, `lifetime`, `observed_wall_ms`; UNIQUE `idx_chain_evidence_order(candidate_admission_sequence, evidence_index)` (replaces the `observed_ms` index) | Durable per-candidate order; timestamps informational |

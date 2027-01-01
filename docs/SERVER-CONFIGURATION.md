@@ -274,7 +274,7 @@ are disabled by default (`--persistence-enabled` required):
 | `--persistence-max-chain-evidence-per-candidate N` | `persistence_max_chain_evidence_per_candidate` | `64` | Per-candidate reconciliation evidence (1..1000) |
 | `--persistence-max-total-submission-attempts N` | `persistence_max_total_submission_attempts` | `100000` | Active submission intention/attempt cap (1..1000000) |
 | `--persistence-max-total-chain-evidence N` | `persistence_max_total_chain_evidence` | `200000` | Active chain evidence cap (1..1000000) |
-| `--persistence-max-archived-candidates N` | `persistence_max_archived_candidates` | `4096` | Retired rows retained; oldest pruned inside the archive transaction (1..1000000) |
+| `--persistence-max-archived-candidates N` | `persistence_max_archived_candidates` | `4096` | Retired rows retained; oldest **unprotected** retired rows pruned inside the archive transaction (1..1000000). Archived canonical confirmed-immature rows are protected and never pruned; protected capacity exhaustion fails closed with an explicit diagnostic |
 | `--persistence-max-candidate-tombstones N` | `persistence_max_candidate_tombstones` | `1000000` | Retired canonical identities for durable dedup (1..100000000); separate fail-closed capacity |
 | `--persistence-integrity-check-on-open` | `persistence_integrity_check_on_open` | `true` | Run `PRAGMA integrity_check` on startup |
 | `--persistence-busy-timeout-ms N` | `persistence_busy_timeout_ms` | `5000` | SQLite busy timeout (ms) |
@@ -316,9 +316,9 @@ Limitations:
 | `--nonce-first-sequence N` | `nonce_first_sequence` | `1` | `>= 1`; first sequence of the newly reserved epoch |
 | `--volatile-mock-submission` | `volatile_mock_submission` | `false` | Required for `--mock-submit-blocks` without persistence (no restart-safe nonce or at-most-once guarantee); contradicts `--persistence-enabled` |
 | `--candidate-admission-reserve N` | `candidate_admission_reserve` | `2` | Hot-ledger headroom: mining pauses at `N_hot - reserve` so a found block can always be admitted; `< max-block-candidates` |
-| `--archive-hold-ms N` | `archive_hold_ms` | `60000` | Normal hold before a terminal candidate (matured/orphaned/rejected/not_sent) is archived; terminal candidates are archived earlier through the same durable transaction when the hot ledger reaches its soft limit |
+| `--archive-hold-ms N` | `archive_hold_ms` | `60000` | Normal hold before a terminal candidate (matured/orphaned/rejected/not_sent) or a canonical confirmed-immature candidate (`confirmed_immature`) is archived; eligible candidates are archived earlier through the same durable transaction when the hot ledger reaches its soft limit. Confirmed-immature rows remain protected reconciliation records until maturity or reorganization |
 | `--stale-candidate-depth N` | `stale_candidate_depth` | `16` | A never-attempted candidate is archived as `abandoned_stale` once `tip - height > N` |
-| `--max-archived-summaries N` | `max_archived_summaries` | `64` | In-memory archived summaries kept for reconciliation (`<= 4096`); durable history is separate |
+| `--max-archived-summaries N` | `max_archived_summaries` | `64` | In-memory unprotected archived summaries kept for reconciliation (`<= 4096`); durable history is separate. Protected confirmed-immature summaries are retained in addition to this budget, so they never displace matured/organized summaries; unprotected slots are filled newest-first |
 | `--archived-reconcile-interval-ms N` | `archived_reconcile_interval_ms` | `5000` | Archived re-reconciliation interval (10..3600000) |
 | `--archived-reconcile-window-blocks N` | `archived_reconcile_window_blocks` | `720` | Depth window of archived re-reconciliation (1..100000) |
 | `--persistence-critical-reserve N` | `persistence_critical_reserve` | `16` | Queue slots reserved for critical writes; `>= 4` and below both queue bounds |
@@ -356,25 +356,45 @@ and broadcasts the current validated template job to subscribed workers rather
 than waiting for another template publication; the resume log includes
 `previous_reason`, `paused_ms` and `job_broadcasts`. Retention scheduling under
 persistence backpressure uses a bounded retry instead of an immediate owner
-loop.
+loop. Archive-capacity refusals use bounded exponential backoff (one probe per
+backoff window while saturated) and reset when archived contents change; chain
+advancement that matures protected rows clears saturation without raising
+`--persistence-max-archived-candidates`. Archive-capacity refusal is the only
+write-failure path that latches the durable saturation alarm; evidence-bound
+refusals are counted and logged without latching. Archived evidence transitions
+apply to in-memory state only after the durable write commits, and rejected
+observations retry cleanly on the next scheduled archived reconciliation.
 
 ## Migration and retired-capacity validation
 
 - A schema v1/v2 database, or a schema v3 database without the provenance
   marker, is refused with `unsafe_migration_refused` before any epoch is
   reserved or mining work is issued. See `NONCE-EPOCHS.md`. A recognized schema v4
-  database migrates transactionally to v5 on open without changing its
-  provenance or floor.
+  database migrates transactionally to v5, and a v5 database migrates to v6
+  (`chain_evidence.replacement_hash`), without changing provenance or floor.
+  The v5 -> v6 upgrade is one-way; older binaries reject v6 as
+  `unsupported_schema_version`. A rollback restore is not lossless: read the
+  upgraded database's current epoch and start the older binary with
+  `--nonce-epoch` above it; post-upgrade lifecycle and deduplication state in
+  the backup-restored ledger is lost (see `MAINNET-DEPLOYMENT.md#roll-back`).
 - A supported upgrade requires both `--persistence-acknowledge-legacy-migration`
   and `--persistence-legacy-migration-nonce-floor E`; either alone is a
   configuration error. The floor must be strictly greater than every epoch the
   database ever used (if it last used `--nonce-epoch 3`, use `E=4`).
 - Active candidate/intention/attempt/evidence capacity no longer counts
   archived rows. `--persistence-max-archived-candidates` bounds retired rows
-  (oldest pruned transactionally); `--persistence-max-candidate-tombstones`
-  bounds the compact canonical identities that preserve duplicate protection.
-  When tombstone capacity is reached, archival fails closed with an explicit
-  diagnostic; raise the bound, never delete tombstones or nonce state.
+  (oldest unprotected rows pruned transactionally); archived canonical
+  confirmed-immature rows are protected and excluded from the prune victim
+  query until they mature or reorganize out. When protected capacity is
+  exhausted (no unprotected victim remains and the archive bound is reached),
+  archival fails closed with `rejected_storage_bound` and an explicit
+  diagnostic naming the protected confirmed-immature capacity and the
+  `--persistence-max-archived-candidates` remedy; the rolled-back row remains
+  hot, protected rows are never pruned and tombstones are never silently
+  dropped. `--persistence-max-candidate-tombstones` bounds the compact
+  canonical identities that preserve duplicate protection; when tombstone
+  capacity is reached, archival likewise fails closed with an explicit
+  diagnostic. Raise the bound, never delete tombstones or nonce state.
 - Before migration, set `--persistence-max-archived-candidates` at least as
   high as the existing archived row count, and ensure the tombstone bound
   can hold all migrated identities. For example, 9,998 archived rows require

@@ -1,5 +1,41 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# TST Swap MicroPool 0.1.0 Early Access release notes — Revision 5
+# TST Swap MicroPool 0.1.0 Early Access release notes — Revision 6
+
+**Official Community Beta — Revision 6** of TST Swap MicroPool (`v0.1.0-early-access-r6`): a self-hosted solo-mining pool for Swap (XWP). This is an unsigned community beta for testers. It is **not** a final stable release.
+
+> **Upgrading from Revision 5 is one-way.** The database moves from schema 5 to 6 and Revision 5 refuses to open it. Stop the pool and back up the database first; see [Roll back](https://github.com/TheSummerTriangle/tst-swap-micropool/blob/main/docs/MAINNET-DEPLOYMENT.md#roll-back).
+
+### Downloads
+
+- **[Linux x86_64](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r6/tst-swap-micropool-linux-x86_64.tar.zst)**
+- **Windows x64: Revision 6 is pending.** It will be added once the package has been retrieved and verified. The previous revision's Windows package remains on the [releases page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases).
+- [Checksums](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r6/SHA256SUMS) · [Corresponding source](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r6/tst-swap-micropool-corresponding-source.tar.zst)
+
+### Changes since Revision 5
+
+- **Network suspension.** The pool pauses mining when the node has no connected peer or is not synchronized, shows why, and resumes without a restart. Miners are subscribed first, so they receive work when it resumes.
+- **Persistence and reconciliation.** Confirmed blocks still waiting for maturity are archived so they no longer crowd out reconciliation, and a verified replacement on the canonical chain is recorded as such.
+- **Mocha console.** The unified dashboard, with compact archived totals.
+
+### Limitations
+
+- **Maintainer-reported:** the Revision 6 Linux pool served the Revision 6 miner under both Linux and Windows, including idle and automatic recovery. No independent receipt of those runs is published.
+- **Windows pool qualification is open:** full native Windows qualification has not been done, and no Revision 6 Windows pool package is published yet.
+- **Building the tests on Windows fails with MSVC.** Two test files (`tests/qualification/mp011a_r1_tests.cpp` and `mp011a_r2_tests.cpp`) use `far` as a variable name, which Windows headers define as a macro. The compile errors in CI are confined to these two files. Configuring with `-DBUILD_TESTING=OFF` skips the tests.
+- Seven-day endurance and restart, reorganization and power-loss drills have not been run.
+- Mainnet mining needs your own synchronized Swap node; see [Set up your Swap node](https://github.com/TheSummerTriangle/tst-swap-micropool/blob/main/docs/NODE-SETUP.md).
+
+### Source
+
+The package was built from development commit `ee4434d39f54a8bcfe87150ed3b180060117fd19`. The corresponding source archive is a public export of that revision: every source file compiled into the shipped executables is byte-identical; internal notes and infrastructure identifiers are removed.
+
+### Feedback
+
+Please report problems and results at [Issues](https://github.com/TheSummerTriangle/tst-swap-micropool/issues). Include operating system, node version and the pool log. Do not post wallet secrets.
+
+---
+
+## Earlier revisions
 
 TST Swap MicroPool is a self-hosted, native, lightweight personal solo-mining
 pool for Swap (XWP), designed to pair with TST Swap Miner. **Revision 5**
@@ -12,17 +48,7 @@ accompanied by the open qualification gates recorded in
 
 Mainnet mining needs your own synchronized Swap node; see [Set up your Swap node](NODE-SETUP.md).
 
-## Downloads
-
-Packages, `SHA256SUMS`, the provenance ZIP and the corresponding source are on the
-[release page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access-r5).
-The provenance ZIP contains the build receipt, source manifest, verification reports and qualification disclosures.
-Both platform packages use the verified UI-001R3 production binaries and are
-built from the same verified production source revision. Each
-package contains its own `manifest.json`, `SHA256SUMS`, operator documentation,
-licenses and retained mock fixtures.
-
-## What changed in Revision 5 (TST-UI-001)
+### What changed in Revision 5 (TST-UI-001)
 
 - **Unified Mocha dashboard and console presentation.** The Overview (`H`)
   renders the same shared structured dashboard as periodic summaries and
@@ -44,7 +70,7 @@ licenses and retained mock fixtures.
   synchronization startup hotfix and bounded reconciliation retry gating remain
   included.
 
-## What changed in Revision 4 (MP-REL-003)
+### What changed in Revision 4 (MP-REL-003)
 
 - **Synchronization startup hotfix.** Official Swap v3.4.1 leaves
   `target_height` at `0` on a fully synchronized node when a peer reports the
@@ -64,7 +90,7 @@ licenses and retained mock fixtures.
   startup shape, zero-target negative controls, bounded reconciliation
   query/log counts, successful recovery and live loopback daemon verification.
 
-## What changed in Revision 3
+### What changed in Revision 3
 
 - **Eligibility status and retry accounting.** Failed-candidate re-evaluation is
   gated by chain context, and repeated same-reason evaluations no longer inflate
@@ -86,7 +112,7 @@ licenses and retained mock fixtures.
   installation, quick start and mainnet deployment pages, and the new guides
   are included in both packages.
 
-## Highlights
+### Highlights
 
 - **Linux x86_64 and Windows x64 packages** with the headless server, Mocha
   console, setup wizard, unified and direct launchers, packaged fixtures,
@@ -101,7 +127,7 @@ licenses and retained mock fixtures.
   storage; no developer fee, account, payout engine, cloud service or private
   key custody.
 
-## Measured comparison with the original MicroPool
+### Measured comparison with the original MicroPool
 
 One controlled five-minute mainnet comparison used the same Windows RTX 3080
 12 GB miner, GPU, driver and loopback mainnet daemon (difficulty 8) across two
@@ -112,10 +138,10 @@ essentially unchanged. All 136 shares in the MicroPool window were accepted and
 campaign, endurance run or production qualification**. Full table, method and
 sources: [PERFORMANCE.md](PERFORMANCE.md).
 
-## Live smoke observation (2026-12-24)
+### Live smoke observation (2026-12-24)
 
 A 5-cycle live smoke on the exact UI-001 qualification packages ran for 335 s on
-one Windows RTX 3080 12 GB miner paired with the upgraded Polaris MicroPool:
+one Windows RTX 3080 12 GB miner paired with the upgraded reference MicroPool:
 
 - 128 shares accepted by both miner and pool, 0 rejected and 0 stale; 14 pool
   blocks confirmed; miner 4,614 graphs completed at 13.724 g/s.
@@ -128,7 +154,7 @@ This is a short smoke and deployment check, not an endurance or production
 qualification. The tested production source is the UI-001R3 revision; the
 subsequent test-only Windows assertion change does not alter package binaries.
 
-## 24-hour live observation (2026-12-22)
+### 24-hour live observation (2026-12-22)
 
 An owner-confirmed 24-hour live mainnet observation ran from
 `2026-12-21T20:29:31Z` to `2026-12-22T20:37:23Z` with the deployed
@@ -147,7 +173,7 @@ This is an observation, not the seven-day MP-011 qualification, and the final
 Revision 3 package was not the miner build under test. Details:
 [Qualification history](QUALIFICATION-HISTORY.md).
 
-## Platform support and remaining limitations
+### Platform support and remaining limitations
 
 - **Linux x86_64:** Release CI runs the complete test suite; package integrity
   and bounded package smoke pass. This is the primary development platform.
@@ -166,7 +192,7 @@ Revision 3 package was not the miner build under test. Details:
   authentication; never expose the listener to the internet. Mainnet mode is an
   explicit opt-in for a personal self-hosted solo pool.
 
-## Install
+### Install
 
 See [INSTALLATION.md](INSTALLATION.md) for full verification, extraction,
 update and removal steps. Short version:
@@ -187,7 +213,7 @@ cd tst-swap-micropool
 .\tst-swap-micropool.cmd setup --config micropool-config.json
 ```
 
-## License
+### License
 
 GPL-3.0-or-later. Third-party notices are included in the packages and in
 [LICENSE-AUDIT.md](LICENSE-AUDIT.md).

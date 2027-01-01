@@ -414,9 +414,11 @@ bool parse_args(int argc, char** argv, Args& args, std::string& error) {
         if (arg == "--width") {
             std::string_view value;
             if (!need(value)) return false;
+            const std::string text(value);
             char* end = nullptr;
-            const long parsed = std::strtol(std::string(value).c_str(), &end, 10);
-            if (!end || *end != '\0' || parsed < 20 || parsed > 200) {
+            const long parsed = std::strtol(text.c_str(), &end, 10);
+            if (!end || end != text.c_str() + text.size() || parsed < 20 ||
+                parsed > 200) {
                 error = "--width must be between 20 and 200";
                 return false;
             }
@@ -426,9 +428,11 @@ bool parse_args(int argc, char** argv, Args& args, std::string& error) {
         if (arg == "--interval-ms") {
             std::string_view value;
             if (!need(value)) return false;
+            const std::string text(value);
             char* end = nullptr;
-            const long long parsed = std::strtoll(std::string(value).c_str(), &end, 10);
-            if (!end || *end != '\0' || parsed < 100 || parsed > 60000) {
+            const long long parsed = std::strtoll(text.c_str(), &end, 10);
+            if (!end || end != text.c_str() + text.size() || parsed < 100 ||
+                parsed > 60000) {
                 error = "--interval-ms must be between 100 and 60000";
                 return false;
             }

@@ -53,6 +53,7 @@ void check(const std::string& id, bool ok, const std::string& detail) {
 void downgrade_v4(const std::string& path, const char* provenance = nullptr,
                   const char* floor = nullptr, const char* version = "4") {
     Raw raw(path);
+    raw.exec("ALTER TABLE chain_evidence DROP COLUMN replacement_hash;");
     raw.exec("DROP INDEX idx_candidate_tombstones_sequence;");
     if (provenance)
         raw.exec(std::string("UPDATE metadata SET value='") + provenance +
@@ -175,11 +176,11 @@ void probe_successful_migration() {
                     r.max_admission_sequence == 3,
           "post-migration recovery identity/counts preserved: epoch=" +
               std::to_string(r.nonce_epoch.epoch));
-    check("S4", after.schema == "5" &&
+    check("S4", after.schema == "6" &&
                     after.index_sql.find("CREATE UNIQUE INDEX") != std::string::npos &&
                     after.index_sql.find("candidate_tombstones(admission_sequence)") !=
                         std::string::npos,
-          "migrated schema is v5 with UNIQUE admission_sequence index: " + after.index_sql);
+          "migrated schema is v6 with UNIQUE admission_sequence index: " + after.index_sql);
     check("S5", after.provenance == "native-r4" && after.floor == "11",
           "nonce provenance and floor preserved: " + after.provenance + "/" + after.floor);
     check("S6", after.tombstones == before.tombstones &&
@@ -209,7 +210,7 @@ void probe_successful_migration() {
         }
     }
     after = snapshot(path);
-    check("S10", after.schema == "5" && after.integrity == "ok" &&
+    check("S10", after.schema == "6" && after.integrity == "ok" &&
                      after.journal_mode == "wal",
           "post-migration reopen keeps schema/durability: " + after.integrity);
 }
@@ -276,7 +277,7 @@ void probe_provenance_preserved() {
     check("P1", r.status == RecoveryStatus::recovered_from_crash && r.nonce_epoch.epoch == 38,
           "legacy v4 migrates without acknowledgement and advances epoch: " + st(r.status) +
               " " + r.error);
-    check("P2", after.schema == "5" &&
+    check("P2", after.schema == "6" &&
                     after.provenance == "legacy-v2-acknowledged" && after.floor == "37" &&
                     before.provenance == "legacy-v2-acknowledged",
           "legacy provenance and floor preserved verbatim: " + after.provenance + "/" + after.floor);
@@ -387,7 +388,7 @@ void probe_migration_failures() {
         check(c.id, r.status == RecoveryStatus::database_corrupt &&
                         r.error.find(c.needle) != std::string::npos &&
                         file_digest(path) == bytes_before &&
-                        after.schema == "5" && after.index_sql == before.index_sql &&
+                        after.schema == "6" && after.index_sql == before.index_sql &&
                         after.nonce_epoch == before.nonce_epoch &&
                         after.lifetimes == before.lifetimes &&
                         after.tombstones == before.tombstones,

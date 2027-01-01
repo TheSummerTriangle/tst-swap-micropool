@@ -367,6 +367,10 @@ std::string format_pool_telemetry_json(const PoolTelemetrySnapshot& s) {
                        s.blocks.unresolved_reconciliation_failures);
     write_optional_u64(out, "genuine_reconciliation_failures",
                        s.blocks.genuine_reconciliation_failures);
+    write_optional_u64(out, "unresolved_absence_reconciliation",
+                       s.blocks.unresolved_absence_reconciliation);
+    write_optional_u64(out, "pending_canonical_replacement",
+                       s.blocks.pending_canonical_replacement);
     write_optional_u64(out, "block_reward_atomic",
                        s.blocks.block_reward_atomic);
     write_optional_real(out, "current_effort_ratio",
@@ -380,8 +384,16 @@ std::string format_pool_telemetry_json(const PoolTelemetrySnapshot& s) {
         << ",\"current_confirmed\":" << s.blocks.current_confirmed
         << ",\"current_matured\":" << s.blocks.current_matured
         << ",\"current_orphaned\":" << s.blocks.current_orphaned
-        << ",\"current_rejected\":" << s.blocks.current_rejected
-        << ",\"candidates\":[";
+        << ",\"current_rejected\":" << s.blocks.current_rejected;
+    write_optional_u64(out, "archived_total", s.blocks.archived_total);
+    write_optional_u64(out, "archived_confirmed", s.blocks.archived_confirmed);
+    write_optional_u64(out, "archived_matured", s.blocks.archived_matured);
+    write_optional_u64(out, "archived_orphaned", s.blocks.archived_orphaned);
+    write_optional_u64(out, "archived_rejected", s.blocks.archived_rejected);
+    write_optional_u64(out, "archived_not_sent", s.blocks.archived_not_sent);
+    write_optional_u64(out, "archived_abandoned_stale",
+                       s.blocks.archived_abandoned_stale);
+    out << ",\"candidates\":[";
     for (std::size_t i = 0; i < s.blocks.candidates.size(); ++i) {
         if (i) out << ',';
         write_block_record(out, s.blocks.candidates[i]);
@@ -417,7 +429,10 @@ std::string format_pool_telemetry_json(const PoolTelemetrySnapshot& s) {
             << ",\"tip_changes\":" << d.tip_changes
             << ",\"reorganizations\":" << d.reorganizations
             << ",\"nettype_mismatches\":" << d.nettype_mismatches
-            << ",\"rpc_latency_last_ns\":" << d.rpc_latency_last_ns << '}';
+            << ",\"rpc_latency_last_ns\":" << d.rpc_latency_last_ns
+            << ",\"sync_reason\":" << quote(d.sync_reason)
+            << ",\"outgoing_connections\":" << d.outgoing_connections
+            << ",\"incoming_connections\":" << d.incoming_connections << '}';
     }
 
     const auto& p = s.persistence;
@@ -498,6 +513,9 @@ bool parse_daemon_telemetry_json(std::string_view json,
     parsed.reorganizations = r.u64(root, "reorganizations");
     parsed.nettype_mismatches = r.u64(root, "nettype_mismatches");
     parsed.rpc_latency_last_ns = r.u64(root, "rpc_latency_last_ns");
+    parsed.sync_reason = r.text(root, "sync_reason");
+    parsed.outgoing_connections = r.u64(root, "outgoing_connections");
+    parsed.incoming_connections = r.u64(root, "incoming_connections");
     yyjson_doc_free(doc);
     if (!r.ok) return false;
     d = std::move(parsed);
@@ -733,6 +751,10 @@ bool parse_pool_telemetry_json(std::string_view json,
             blocks, "unresolved_reconciliation_failures", r.ok, error);
         b.genuine_reconciliation_failures = read_optional_u64(
             blocks, "genuine_reconciliation_failures", r.ok, error);
+        b.unresolved_absence_reconciliation = read_optional_u64(
+            blocks, "unresolved_absence_reconciliation", r.ok, error);
+        b.pending_canonical_replacement = read_optional_u64(
+            blocks, "pending_canonical_replacement", r.ok, error);
         b.block_reward_atomic =
             read_optional_u64(blocks, "block_reward_atomic", r.ok, error);
         b.current_effort_ratio =
@@ -747,6 +769,20 @@ bool parse_pool_telemetry_json(std::string_view json,
         b.current_matured = r.u64(blocks, "current_matured");
         b.current_orphaned = r.u64(blocks, "current_orphaned");
         b.current_rejected = r.u64(blocks, "current_rejected");
+        b.archived_total =
+            read_optional_u64(blocks, "archived_total", r.ok, error);
+        b.archived_confirmed =
+            read_optional_u64(blocks, "archived_confirmed", r.ok, error);
+        b.archived_matured =
+            read_optional_u64(blocks, "archived_matured", r.ok, error);
+        b.archived_orphaned =
+            read_optional_u64(blocks, "archived_orphaned", r.ok, error);
+        b.archived_rejected =
+            read_optional_u64(blocks, "archived_rejected", r.ok, error);
+        b.archived_not_sent =
+            read_optional_u64(blocks, "archived_not_sent", r.ok, error);
+        b.archived_abandoned_stale =
+            read_optional_u64(blocks, "archived_abandoned_stale", r.ok, error);
         if (yyjson_val* candidates = r.value(blocks, "candidates")) {
             if (!yyjson_is_arr(candidates)) {
                 r.fail("expected array field: blocks.candidates");
@@ -815,6 +851,9 @@ bool parse_pool_telemetry_json(std::string_view json,
             d.reorganizations = r.u64(daemon, "reorganizations");
             d.nettype_mismatches = r.u64(daemon, "nettype_mismatches");
             d.rpc_latency_last_ns = r.u64(daemon, "rpc_latency_last_ns");
+            d.sync_reason = r.text(daemon, "sync_reason");
+            d.outgoing_connections = r.u64(daemon, "outgoing_connections");
+            d.incoming_connections = r.u64(daemon, "incoming_connections");
         }
     }
 

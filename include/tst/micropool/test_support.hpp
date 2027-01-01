@@ -63,16 +63,46 @@ struct HttpWriteFault {
 // R4.1: direct access to the controller's archived-summary/reconciliation
 // state so retention pruning can be tested at the owner-loop boundary.
 struct ControllerProbe {
+    // MP-011A-R1 qualification scaffolding: seed one lifecycle record at a
+    // distinct height/hash so retention/reconciliation behavior can be driven
+    // through the real controller without mining hundreds of cryptographic
+    // blocks. This does not alter production code paths.
+    struct SyntheticCandidate {
+        std::uint64_t key = 0;
+        std::uint64_t height = 0;
+        Hash32 canonical_block_hash{};
+        Hash32 previous_hash{};
+        BlockState state = BlockState::confirmed;
+        bool canonical = false;
+        std::uint64_t confirmations = 0;
+        bool has_intention = true;
+        std::size_t serialized_bytes = 512;
+        std::uint64_t next_reconcile_ms = 0;
+    };
+
     static void forget_archived(BlockSubmissionController& controller,
                                 std::uint64_t sequence);
     static bool reconciliation_targets(const BlockSubmissionController& controller,
                                        std::uint64_t sequence);
+    static bool reconciliation_active(const BlockSubmissionController& controller);
     static bool apply_archived_observation(BlockSubmissionController& controller,
                                            std::uint64_t sequence, std::uint64_t now_ms,
                                            std::uint64_t chain_height,
                                            const Hash32& top_hash, bool canonical,
                                            bool orphan_status, std::uint64_t depth,
                                            ReconciliationObservation observation);
+    // MP-011A-R4D qualification: apply one coherent fenced
+    // canonical-replacement observation to an archived record through the
+    // real hysteresis/durable path.
+    static bool apply_archived_canonical_replacement(
+        BlockSubmissionController& controller, std::uint64_t sequence,
+        std::uint64_t now_ms, std::uint64_t chain_height, const Hash32& top_hash,
+        const Hash32& candidate_hash, std::uint64_t candidate_height,
+        const Hash32& replacement_hash, std::uint64_t replacement_depth);
+    static void seed_candidate(BlockSubmissionController& controller,
+                               const AdmittedCandidate& base,
+                               const SyntheticCandidate& spec,
+                               std::uint64_t now_ms);
 };
 
 // Forges deliberately invalid AdmittedCandidate objects (starting from a
@@ -84,6 +114,9 @@ struct CandidateForge {
         std::optional<ProofEdges> proof;
         std::optional<std::uint64_t> nonce8;
         std::optional<std::uint64_t> admission_sequence;
+        std::optional<std::uint64_t> height;
+        std::optional<Hash32> previous_hash;
+        std::optional<std::uint64_t> miner_tx_unlock_time;
         std::optional<UInt128> share_difficulty;
         std::optional<Bytes> serialized_block;
         std::optional<Hash32> canonical_block_hash;

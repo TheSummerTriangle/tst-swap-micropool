@@ -14,6 +14,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cmath>
 #include <filesystem>
@@ -480,15 +481,32 @@ PushedJob parse_pushed_job(const std::string& line) {
 
 void test_pause_resume_immediate_work_and_stale_work(
     mp_test::Runner& test, const FixtureData& fixture) {
-    // MP-BETA-002R3: terminal hot-ledger retention frees capacity without a
-    // long pause; resumption immediately broadcasts validated current work
-    // without waiting for another template publication. Only uniquely settled
-    // accepted work contributes to the estimated effective graphrate; stale
-    // shares remain visible in stale counts/reasons only.
+    // MP-BETA-002R3 / MP-011A-R6: confirmed-immature archival under pressure
+    // frees capacity without a long pause; resumption immediately broadcasts
+    // the validated current job without waiting for another template
+    // publication or maturity. Only uniquely settled accepted work contributes
+    // to the estimated effective graphrate; stale shares remain visible in
+    // stale counts/reasons only.
     auto node = std::make_shared<MockChainRpcNode>(make_template_fixture(fixture));
     const auto expected = compute_canonical_block_hash(fixture.hashing_blob);
+    // Hold controller confirmation/reconciliation until the stale submissions
+    // have been checked. Earlier confirmed-immature recovery can otherwise
+    // broadcast the resumed job while a stale submit response is being read.
+    std::mutex confirmation_gate_mutex;
+    std::condition_variable confirmation_gate_cv;
+    bool release_confirmation = false;
     auto rpc = std::make_unique<MockSwapRpcServer>(
-        [node](const MockRpcRequest& req) { return node->handle(req); });
+        [node, &confirmation_gate_mutex, &confirmation_gate_cv,
+         &release_confirmation](const MockRpcRequest& req) {
+            if (req.method == "get_info" &&
+                req.id_json.find("mp005-") != std::string::npos) {
+                std::unique_lock<std::mutex> lock(confirmation_gate_mutex);
+                (void)confirmation_gate_cv.wait_for(
+                    lock, std::chrono::seconds(2),
+                    [&release_confirmation] { return release_confirmation; });
+            }
+            return node->handle(req);
+        });
     ServerConfig server_config = base_server_config(expected);
     server_config.mock_rpc_port = rpc->port();
     server_config.max_block_candidates = 2;
@@ -518,6 +536,19 @@ void test_pause_resume_immediate_work_and_stale_work(
     MP_CHECK(test, harness.wait_for_log("daemon_accepted", 5000));
     MP_CHECK(test, harness.wait_for_log(
         "mining_paused_block_storage_saturation", 5000));
+    // A newly connected authenticated worker requesting work during the pause
+    // receives the temporary capacity error and is subscribed before the
+    // response, so recovery pushes fresh work to it as well as to the existing
+    // connection.
+    TcpClient late = harness.connect_client();
+    login(late, "mp005-resume-late.1");
+    late.send_all(job_request("job-late"));
+    {
+        const auto line = read_correlated_line(late, "job-late");
+        JsonDoc doc(line);
+        MP_CHECK(test, jerror_code(doc.root()) == std::optional<std::int64_t>{-32508});
+        MP_CHECK(test, jnull(doc.root(), "result"));
+    }
     // Exact duplicate proof resubmission on the expired job gets a stale
     // response and must not add effective work.
     expect_submit_result(client, "s2", job.height, job.id,
@@ -534,13 +565,17 @@ void test_pause_resume_immediate_work_and_stale_work(
     expect_submit_result(client, "s5", job.height, job.id,
                          mp_test::fixture22_alternative_nonce,
                          mp_test::fixture22_alternative_proof, "stale");
+    {
+        std::lock_guard<std::mutex> lock(confirmation_gate_mutex);
+        release_confirmation = true;
+    }
+    confirmation_gate_cv.notify_all();
     MP_CHECK(test, harness.wait_for_log("block_confirmed", 5000));
-    node->advance_synthetic(59, 7);
-    MP_CHECK(test, harness.wait_for_log("block_matured", 6000));
-    // Pressure retention archives the terminal candidate before the 60 s hold
-    // and clears the pause.
+    // Pressure retention archives the confirmed-immature candidate before the
+    // 60 s hold and clears the pause without waiting for maturity.
     MP_CHECK(test, harness.wait_for_log("candidate_archived", 5000));
     MP_CHECK(test, harness.wait_for_log_count("mining_resumed", 2, 5000));
+    MP_CHECK(test, !harness.has_log("\"event\":\"block_matured\""));
     // Immediate validated work is pushed without a new template publication or
     // a miner job request.
     std::string pushed;
@@ -562,6 +597,29 @@ void test_pause_resume_immediate_work_and_stale_work(
         const std::string new_job_id = pushed_job_id(pushed);
         MP_CHECK(test, !new_job_id.empty() && new_job_id != job.id);
     }
+    std::string late_pushed;
+    const auto late_deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(4);
+    while (std::chrono::steady_clock::now() < late_deadline) {
+        const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+            late_deadline - std::chrono::steady_clock::now()).count();
+        if (remaining <= 0) break;
+        auto read = late.read_line(static_cast<int>(remaining));
+        if (!read.got) break;
+        if (read.line.find("\"id\":\"Stratum\"") != std::string::npos) {
+            late_pushed = read.line;
+            break;
+        }
+    }
+    MP_CHECK(test, !late_pushed.empty());
+    if (!late_pushed.empty()) {
+        const std::string new_job_id = pushed_job_id(late_pushed);
+        MP_CHECK(test, !new_job_id.empty() && new_job_id != job.id);
+    }
+    late.close();
+    // Keep the existing archived maturity coverage after the early resume.
+    node->advance_synthetic(59, 7);
+    MP_CHECK(test, harness.wait_for_log("block_matured", 6000));
     MP_EQ(test, harness.count_log("\"event\":\"template_published\""), 1u);
     MP_EQ(test, harness.count_log(
                      "\"event\":\"template_broadcast_skipped_mining_paused\""), 0u);
@@ -649,13 +707,30 @@ void test_pause_resume_immediate_work_and_stale_work(
 void test_valid_proof_after_job_resumption(mp_test::Runner& test,
                                            const FixtureData& fixture,
                                            const FixtureData& fixture23) {
-    // After a capacity pause and archive resume, the server immediately
-    // broadcasts a fresh validated job. A valid proof matching that resumed
-    // job is accepted normally.
+    // After a capacity pause, the confirmed-immature candidate is archived
+    // under pressure and mining resumes before maturity. The server immediately
+    // broadcasts the current validated template job, and a valid proof matching
+    // that resumed job is accepted normally.
     auto node = std::make_shared<MockChainRpcNode>(make_template_fixture(fixture));
     const auto expected = compute_canonical_block_hash(fixture.hashing_blob);
+    // Hold the controller's reconciliation status query (id prefix mp005-)
+    // until the bridge has published fixture23 while mining is paused. The
+    // daemon submission and bridge polls still run on their own connections.
+    std::mutex confirmation_gate_mutex;
+    std::condition_variable confirmation_gate_cv;
+    bool release_confirmation = false;
     auto rpc = std::make_unique<MockSwapRpcServer>(
-        [node](const MockRpcRequest& req) { return node->handle(req); });
+        [node, &confirmation_gate_mutex, &confirmation_gate_cv,
+         &release_confirmation](const MockRpcRequest& req) {
+            if (req.method == "get_info" &&
+                req.id_json.find("mp005-") != std::string::npos) {
+                std::unique_lock<std::mutex> lock(confirmation_gate_mutex);
+                (void)confirmation_gate_cv.wait_for(
+                    lock, std::chrono::seconds(2),
+                    [&release_confirmation] { return release_confirmation; });
+            }
+            return node->handle(req);
+        });
     ServerConfig server_config = base_server_config(expected);
     server_config.mock_rpc_port = rpc->port();
     server_config.max_block_candidates = 2;
@@ -689,16 +764,21 @@ void test_valid_proof_after_job_resumption(mp_test::Runner& test,
     MP_CHECK(test, harness.wait_for_log("daemon_accepted", 5000));
     // Publish fixture23 on the template bridge while paused; the broadcast is
     // skipped and current template advances to height 16276123. Then stop
-    // bridge polling so the current validated template survives the synthetic
-    // maturity advance used by block reconciliation.
+    // bridge polling so the current validated template survives the archive
+    // and resumption below.
     node->set_bridge_template(make_template_fixture(fixture23));
     MP_CHECK(test, harness.wait_for_log(
         "template_broadcast_skipped_mining_paused", 5000));
     harness.source().begin_shutdown();
-    node->advance_synthetic(59, 7);
-    MP_CHECK(test, harness.wait_for_log("block_matured", 6000));
+    {
+        std::lock_guard<std::mutex> lock(confirmation_gate_mutex);
+        release_confirmation = true;
+    }
+    confirmation_gate_cv.notify_all();
+    MP_CHECK(test, harness.wait_for_log("block_confirmed", 5000));
     MP_CHECK(test, harness.wait_for_log("candidate_archived", 5000));
     MP_CHECK(test, harness.wait_for_log_count("mining_resumed", 2, 5000));
+    MP_CHECK(test, !harness.has_log("\"event\":\"block_matured\""));
     // Read the immediate resumed push on A (connections ordered A, B, C:
     // next allocated nonce8 is 176518, matching fixture23).
     std::string pushed;
@@ -911,6 +991,10 @@ void test_unresolved_reconciliation_telemetry_clears_after_recovery(
     const auto rpc_port = rpc->port();
     ServerConfig server_config = base_server_config(expected);
     server_config.mock_rpc_port = rpc_port;
+    // Leave ample quiet time after the confirmation plan so the abrupt daemon
+    // stop does not race an already in-flight per-record plan. The outage then
+    // exercises the shared status-prerequisite diagnostic exactly once.
+    server_config.reconciliation_interval_ms = 1000;
     const auto snapshot_path =
         std::filesystem::temp_directory_path() /
         ("mp-reconcile-gauge-" + std::to_string(

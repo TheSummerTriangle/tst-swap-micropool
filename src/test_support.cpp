@@ -5,9 +5,12 @@
 #include "tst/micropool/test_support.hpp"
 #include <string>
 #include <cstdlib>
+#include <algorithm>
 #include <mutex>
+#include <stdexcept>
 
 #include "tst/micropool/block_submission.hpp"
+#include "tst/micropool/chain_rules.hpp"
 #include "tst/micropool/block_template.hpp"
 #include "tst/micropool/jobs.hpp"
 
@@ -24,6 +27,10 @@ bool ControllerProbe::reconciliation_targets(const BlockSubmissionController& co
            controller.reconcile_.candidate_key == sequence;
 }
 
+bool ControllerProbe::reconciliation_active(const BlockSubmissionController& controller) {
+    return controller.reconcile_.active;
+}
+
 bool ControllerProbe::apply_archived_observation(
     BlockSubmissionController& controller, std::uint64_t sequence,
     std::uint64_t now_ms, std::uint64_t chain_height, const Hash32& top_hash,
@@ -34,6 +41,128 @@ bool ControllerProbe::apply_archived_observation(
     controller.apply_archived_observation(*archived, now_ms, chain_height, top_hash,
                                           canonical, orphan_status, depth, observation);
     return true;
+}
+
+bool ControllerProbe::apply_archived_canonical_replacement(
+    BlockSubmissionController& controller, std::uint64_t sequence,
+    std::uint64_t now_ms, std::uint64_t chain_height, const Hash32& top_hash,
+    const Hash32& candidate_hash, std::uint64_t candidate_height,
+    const Hash32& replacement_hash, std::uint64_t replacement_depth) {
+    auto* archived = controller.find_archived(sequence);
+    if (archived == nullptr) return false;
+    controller.handle_canonical_replacement(
+        nullptr, archived, now_ms, chain_height, top_hash, candidate_hash,
+        candidate_height, replacement_hash, replacement_depth);
+    return true;
+}
+
+void ControllerProbe::seed_candidate(BlockSubmissionController& controller,
+                                     const AdmittedCandidate& base,
+                                     const SyntheticCandidate& spec,
+                                     std::uint64_t now_ms) {
+    CandidateForge::Mutation m;
+    m.admission_sequence = spec.key;
+    m.height = spec.height;
+    m.canonical_block_hash = spec.canonical_block_hash;
+    m.previous_hash = spec.previous_hash;
+    m.miner_tx_unlock_time = spec.height + swap_coinbase_unlock_window;
+    m.serialized_block = Bytes(spec.serialized_bytes, 0x5a);
+    auto candidate = CandidateForge::forge(base, m);
+
+    BlockLifecycle lifecycle;
+    auto step = [&](BlockEvent e) {
+        if (!lifecycle.apply(e))
+            throw std::runtime_error("seed_candidate lifecycle replay failed");
+    };
+    step(BlockEvent::locally_verified);
+    step(BlockEvent::constructed);
+    if (spec.state != BlockState::pending_durable_admission) {
+        step(BlockEvent::pending_durable_admission);
+        step(BlockEvent::admitted);
+    }
+    switch (spec.state) {
+    case BlockState::pending_durable_admission:
+    case BlockState::admitted:
+        break;
+    case BlockState::awaiting_eligibility:
+        step(BlockEvent::awaiting_eligibility);
+        break;
+    case BlockState::submission_attempted:
+        step(BlockEvent::submission_pending);
+        step(BlockEvent::submission_attempted);
+        break;
+    case BlockState::submission_not_sent:
+        step(BlockEvent::submission_pending);
+        step(BlockEvent::submission_attempted);
+        step(BlockEvent::submission_not_sent);
+        break;
+    case BlockState::accepted:
+        step(BlockEvent::submission_pending);
+        step(BlockEvent::submission_attempted);
+        step(BlockEvent::submission_accepted);
+        break;
+    case BlockState::rejected:
+        step(BlockEvent::submission_pending);
+        step(BlockEvent::submission_attempted);
+        step(BlockEvent::submission_rejected);
+        break;
+    case BlockState::unknown_outcome:
+        step(BlockEvent::submission_pending);
+        step(BlockEvent::submission_attempted);
+        step(BlockEvent::submission_outcome_unknown);
+        break;
+    case BlockState::confirmed:
+        step(BlockEvent::submission_pending);
+        step(BlockEvent::submission_attempted);
+        step(BlockEvent::submission_accepted);
+        step(BlockEvent::block_confirmed);
+        break;
+    case BlockState::matured:
+        step(BlockEvent::submission_pending);
+        step(BlockEvent::submission_attempted);
+        step(BlockEvent::submission_accepted);
+        step(BlockEvent::block_confirmed);
+        step(BlockEvent::block_matured);
+        break;
+    case BlockState::orphaned:
+        step(BlockEvent::submission_pending);
+        step(BlockEvent::submission_attempted);
+        step(BlockEvent::submission_accepted);
+        step(BlockEvent::block_reorganized_out);
+        break;
+    default:
+        throw std::runtime_error("seed_candidate state unsupported");
+    }
+
+    BlockSubmissionController::ManagedCandidate record;
+    record.candidate = candidate;
+    record.key = spec.key;
+    record.lifecycle = lifecycle;
+    record.admitted_ms = now_ms;
+    record.admitted_wall_ms = now_ms;
+    record.state_entered_ms = now_ms;
+    record.next_eligibility_ms = now_ms;
+    record.next_reconcile_ms =
+        spec.next_reconcile_ms == 0 ? now_ms : spec.next_reconcile_ms;
+    record.durable_admitted = spec.state != BlockState::pending_durable_admission;
+    record.has_intention =
+        spec.has_intention && lifecycle.submission_attempts() != 0;
+    record.confirmations = spec.confirmations;
+    record.chain_height = spec.canonical ? spec.height + spec.confirmations : 0;
+    record.canonical = spec.canonical;
+    record.matured = lifecycle.state() == BlockState::matured;
+    record.last_observation = spec.canonical
+                                  ? ReconciliationObservation::canonical
+                                  : ReconciliationObservation::none;
+    controller.note_candidate_template_retained(record);
+    controller.dedup_index_[candidate->canonical_block_hash()] = record.key;
+    controller.candidate_key_counter_ =
+        std::max(controller.candidate_key_counter_, record.key);
+    controller.largest_block_bytes_ =
+        std::max(controller.largest_block_bytes_,
+                 candidate->serialized_block().size());
+    controller.candidates_.push_back(std::move(record));
+    controller.refresh_saturation();
 }
 
 std::shared_ptr<const AdmittedCandidate> CandidateForge::forge(const AdmittedCandidate& base,
@@ -69,6 +198,9 @@ std::shared_ptr<const AdmittedCandidate> CandidateForge::forge(const AdmittedCan
     if (m.proof) c.proof_ = *m.proof;
     if (m.nonce8) c.nonce8_ = *m.nonce8;
     if (m.admission_sequence) c.admission_sequence_ = *m.admission_sequence;
+    if (m.height) c.height_ = *m.height;
+    if (m.previous_hash) c.previous_hash_ = *m.previous_hash;
+    if (m.miner_tx_unlock_time) c.miner_tx_unlock_time_ = *m.miner_tx_unlock_time;
     if (m.share_difficulty) c.share_difficulty_ = *m.share_difficulty;
     if (m.rebind_network_difficulty && c.original_template_ &&
         c.original_template_->full_template() != nullptr) {

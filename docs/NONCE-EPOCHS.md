@@ -126,8 +126,16 @@ Process B: epoch=11 (restart from restored DB) — EPOCH REUSE!
 ```
 
 **Mitigation:**
-- Operational policy: Never restore database without manual epoch increment
-- `docs/CRASH-RECOVERY.md` documents restore procedure requiring epoch increment
+- Operational policy: Never restore a database without raising the persistent nonce epoch.
+  Stop all pool processes, read `SELECT epoch FROM nonce_epoch WHERE key='current';`
+  from the current database, restore the backup, and start the program with
+  `--nonce-epoch N` where `N` is strictly greater than that epoch (or with
+  `--persistence-legacy-migration-nonce-floor E` for pre-R4 legacy schemas).
+- Restoring a backup also discards post-backup lifecycle and deduplication
+  state (chain evidence, tombstones and identities recorded after the backup);
+  the restored program will not reconcile or deduplicate blocks found after
+  the backup. Keep the newer database and logs as evidence.
+- See `docs/CRASH-RECOVERY.md` and `docs/MAINNET-DEPLOYMENT.md#roll-back`.
 - Future: External epoch authority (HSM, consensus) for multi-instance deployments
 
 ### Limitation 2: Concurrent Independent Instances
@@ -292,7 +300,10 @@ lifetimes draw distinct epochs >= 2^31), adopted audit reproductions
   loses committed writes) re-reserve epochs that were already used. Recovery
   detects a rollback only when a surviving candidate's epoch exceeds the
   restored reservation; a rollback past the last candidate is undetectable
-  locally. Physical power-loss qualification remains NOT RUN.
+  locally. Mitigation: read the current epoch before restoring and start with
+  `--nonce-epoch` above it, and remember the restored backup lacks
+  post-backup lifecycle/deduplication state. Physical power-loss qualification
+  remains NOT RUN.
 - Epochs are unique per database, not globally; an external epoch authority
   would be needed for global uniqueness (out of scope).
 

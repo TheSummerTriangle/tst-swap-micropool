@@ -151,7 +151,8 @@ the wire contract above with explicit connection/session state and bounds:
   `-32506 "no job available"`; local capacity/exhaustion returns `-32508`.
 - **Job pushes and subscription recovery:** an authenticated connection becomes
   persistently subscribed to work when it requests `getjobtemplate` (even if no
-  job is then available). Admitted template updates broadcast new jobs to every
+  job is then available or the request receives a temporary mining-pause
+  `-32508` capacity error). Admitted template updates broadcast new jobs to every
   connected subscribed session using the legacy unsolicited shape
   `{"id":"Stratum","method":"getjobtemplate",...}`. Previously subscribed workers
   automatically receive fresh work after template unavailability/expiry recovery

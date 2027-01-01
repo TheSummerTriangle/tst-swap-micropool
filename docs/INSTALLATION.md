@@ -5,13 +5,13 @@ TST Swap MicroPool is a folder you extract. There is no installer, no service an
 You choose where your configuration and database live.
 
 > [!NOTE]
-> **Revision 6 (`0.1.0-early-access-r6`)** is an unsigned community beta (Linux; Windows pending), not production-ready; open gates are in [Release gates](RELEASE-GATES.md).
+> **Revision 6 (`0.1.0-early-access-r6`)** is an unsigned community beta, not production-ready; open gates are in [Release gates](RELEASE-GATES.md).
 > To build from source instead, see [Distribution](DISTRIBUTION.md).
 
 ## Download
 
 - **[Linux x86_64: tst-swap-micropool-linux-x86_64.tar.zst](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r6/tst-swap-micropool-linux-x86_64.tar.zst)**
-- **Windows x64:** Revision 6 is pending. The previous revision's Windows package is on the [releases page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases).
+- **[Windows x64: tst-swap-micropool-win64.zip](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r6/tst-swap-micropool-win64.zip)**
 
 `SHA256SUMS`, the provenance ZIP and the corresponding source are on the [release page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access-r6).
 Each package also contains its own `SHA256SUMS` and `manifest.json`.

@@ -8,8 +8,9 @@
 ### Downloads
 
 - **[Linux x86_64](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r6/tst-swap-micropool-linux-x86_64.tar.zst)**
-- **Windows x64: Revision 6 is pending.** It will be added once the package has been retrieved and verified. The previous revision's Windows package remains on the [releases page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases).
+- **[Windows x64](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r6/tst-swap-micropool-win64.zip)**
 - [Checksums](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r6/SHA256SUMS) · [Corresponding source](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r6/tst-swap-micropool-corresponding-source.tar.zst)
+- [Windows provenance](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r6/tst-swap-micropool-provenance-windows.zip)
 
 ### Changes since Revision 5
 
@@ -20,14 +21,14 @@
 ### Limitations
 
 - **Maintainer-reported:** the Revision 6 Linux pool served the Revision 6 miner under both Linux and Windows, including idle and automatic recovery. No independent receipt of those runs is published.
-- **Windows pool qualification is open:** full native Windows qualification has not been done, and no Revision 6 Windows pool package is published yet.
+- **Windows pool qualification is open:** full native Windows qualification has not been done. The maintainer reports that the essential native Windows tests passed; no independent receipt of that run is published.
 - **Building the tests on Windows fails with MSVC.** Two test files (`tests/qualification/mp011a_r1_tests.cpp` and `mp011a_r2_tests.cpp`) use `far` as a variable name, which Windows headers define as a macro. The compile errors in CI are confined to these two files. Configuring with `-DBUILD_TESTING=OFF` skips the tests.
 - Seven-day endurance and restart, reorganization and power-loss drills have not been run.
 - Mainnet mining needs your own synchronized Swap node; see [Set up your Swap node](https://github.com/TheSummerTriangle/tst-swap-micropool/blob/main/docs/NODE-SETUP.md).
 
 ### Source
 
-The package was built from development commit `ee4434d39f54a8bcfe87150ed3b180060117fd19`. The corresponding source archive is a public export of that revision: every source file compiled into the shipped executables is byte-identical; internal notes and infrastructure identifiers are removed.
+Both packages were built from development commit `ee4434d39f54a8bcfe87150ed3b180060117fd19`. The corresponding source archive is a public export of that revision: every source file compiled into the shipped executables is byte-identical; internal notes and infrastructure identifiers are removed.
 
 ### Feedback
 

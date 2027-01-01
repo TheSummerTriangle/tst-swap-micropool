@@ -17,10 +17,10 @@
 
 ## Download
 
-**Early Access 0.1.0 — Official Community Beta, Revision 6 (Linux).** CPU only: no GPU, CUDA toolkit or installer.
+**Early Access 0.1.0 — Official Community Beta, Revision 6.** CPU only: no GPU, CUDA toolkit or installer.
 
 - **[Download for Linux](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r6/tst-swap-micropool-linux-x86_64.tar.zst)**: x86_64
-- **Windows x64:** Revision 6 is pending. The previous revision's Windows package is on the [releases page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases).
+- **[Download for Windows](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r6/tst-swap-micropool-win64.zip)**: Windows x64
 
 [Checksums](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r6/SHA256SUMS) ([how to verify](docs/INSTALLATION.md#verify-the-package)) ·
 [Provenance ZIP](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/download/v0.1.0-early-access-r6/tst-swap-micropool-provenance.zip) ·
@@ -28,7 +28,7 @@
 [Release page](https://github.com/TheSummerTriangle/tst-swap-micropool/releases/tag/v0.1.0-early-access-r6)
 
 > [!IMPORTANT]
-> Revision 6 (`0.1.0-early-access-r6`) is an unsigned community beta, not a final stable release and not yet production-ready. Upgrading the database from Revision 5 is one-way: back it up first. The Windows Revision 6 package is pending. See the [release notes](docs/RELEASE-NOTES-0.1.0.md) and [report issues](https://github.com/TheSummerTriangle/tst-swap-micropool/issues).
+> Revision 6 (`0.1.0-early-access-r6`) is an unsigned community beta, not a final stable release and not yet production-ready. Upgrading the database from Revision 5 is one-way: back it up first. See the [release notes](docs/RELEASE-NOTES-0.1.0.md) and [report issues](https://github.com/TheSummerTriangle/tst-swap-micropool/issues).
 > Mainnet mode is an explicit opt-in. The mining protocol is plain TCP with no TLS or authentication: run the pool on a network you control and never expose its port to the internet.
 
 ## Quick start

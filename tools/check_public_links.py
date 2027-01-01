@@ -96,14 +96,6 @@ def github_api(url: str) -> dict:
         return json.load(response)
 
 
-def expected_assets() -> dict[str, str]:
-    """Release assets, minus a platform package the README declares as pending."""
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    if "Windows x64:** Revision 6 is pending" in readme:
-        return {k: v for k, v in ASSETS.items() if k != "Windows package"}
-    return ASSETS
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -200,7 +192,7 @@ def main() -> int:
         )
     current_tag = next(iter(readme_tags)) if len(readme_tags) == 1 else ""
     if current_tag:
-        for label, asset in expected_assets().items():
+        for label, asset in ASSETS.items():
             url = f"{RELEASE_BASE}/download/{current_tag}/{asset}"
             if url not in readme:
                 fails.append(f"README.md missing {label} link: {url}")
@@ -253,7 +245,7 @@ def main() -> int:
                         f"expected {expected_prerelease}"
                     )
                 assets = {asset["name"] for asset in release.get("assets", [])}
-                for label, asset in expected_assets().items():
+                for label, asset in ASSETS.items():
                     if asset not in assets:
                         fails.append(f"GitHub release {current_tag} missing {label}: {asset}")
                 for asset in sorted(referenced_assets):
